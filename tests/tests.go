@@ -1,14 +1,24 @@
 package tests
 
 import (
+	"os"
 	"testing"
 
 	"go.laravel.com/laraveltest"
 
 	"app/bootstrap"
+	"app/routes"
 )
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	return client(t, false, with...)
+}
+
+func NewAccounts(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
+	return client(t, true, with...)
+}
+
+func client(t testing.TB, accounts bool, with ...laraveltest.Option) *laraveltest.Client {
 	with = append([]laraveltest.Option{
 		laraveltest.Env(map[string]string{
 			"APP_ENV":              "testing",
@@ -26,8 +36,15 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"SMS_SENDER":           "log",
 			"WORKFLOW_STORE":       "memory",
 		}),
-		laraveltest.RefreshDatabase,
 	}, with...)
 
-	return laraveltest.New(t, bootstrap.Options(), with...)
+	opts := bootstrap.Options()
+	if accounts {
+		if os.Getenv("DATABASE_URL") == "" {
+			t.Skip("Starter account suite requires DATABASE_URL")
+		}
+		opts.Routes.Web = routes.Accounts
+		with = append(with, laraveltest.RefreshDatabase)
+	}
+	return laraveltest.New(t, opts, with...)
 }

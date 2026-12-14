@@ -7,3 +7,10 @@
 .env
 /storage/framework/air
 /storage/framework/air-queue
+
+/test-results
+/playwright-report
+
+/public/sw.js
+/public/icon-192.png
+/public/icon-512.png

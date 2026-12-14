@@ -12,7 +12,7 @@ import (
 )
 
 func TestAccountRoutesProtectGuests(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 
 	client.Get("/").AssertRedirect("/login").
 		AssertInertia("auth/Login").AssertProp("app.locale", "cs").AssertProp("auth.user", nil)
@@ -26,7 +26,7 @@ func TestAccountRoutesProtectGuests(t *testing.T) {
 }
 
 func TestRegistrationSignsInAndRejectsDuplicateEmail(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	values := url.Values{
 		"email":                 {"  Taylor@Example.com  "},
 		"locale":                {"sk"},
@@ -61,7 +61,7 @@ func TestRegistrationSignsInAndRejectsDuplicateEmail(t *testing.T) {
 }
 
 func TestLoginReturnsToIntendedPageAndLogoutClearsSession(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	client.Create(factories.User, func(user *models.User) {
 		user.Email = "Legacy@Example.com"
 	})
@@ -75,7 +75,7 @@ func TestLoginReturnsToIntendedPageAndLogoutClearsSession(t *testing.T) {
 }
 
 func TestLoginThrottlesRepeatedFailures(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	values := url.Values{"email": {"nobody@example.com"}, "password": {"wrong"}}
 	for range 5 {
 		client.From("/login").Post("/login", values).AssertInvalidMessage("email", "invalidCredentials")
@@ -85,7 +85,7 @@ func TestLoginThrottlesRepeatedFailures(t *testing.T) {
 }
 
 func TestChangingPasswordKeepsCurrentSessionAndRevokesOthers(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	user := client.Create(factories.User)
 	login := url.Values{"email": {user.Email}, "password": {"password"}}
 	other := client.NewBrowser()
@@ -112,7 +112,7 @@ func TestChangingPasswordKeepsCurrentSessionAndRevokesOthers(t *testing.T) {
 }
 
 func TestProfileLocaleUpdatesAndEmailChangesClearVerification(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	user := client.Create(factories.User, func(user *models.User) {
 		user.Email = "profile@example.com"
 	})

@@ -12,7 +12,7 @@ import (
 )
 
 func TestDefaultSeederCreatesThePHPStarterDemoLogin(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	client.Seed().Seed().AssertDatabaseCount("users", 1)
 
 	client.Post("/login", url.Values{"email": {"test@test.com"}, "password": {"password"}}).
@@ -20,7 +20,7 @@ func TestDefaultSeederCreatesThePHPStarterDemoLogin(t *testing.T) {
 }
 
 func TestDefaultSeederSkipsDatabasesWithUsers(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	client.Create(factories.User)
 
 	client.Seed().AssertDatabaseCount("users", 1).
@@ -30,7 +30,7 @@ func TestDefaultSeederSkipsDatabasesWithUsers(t *testing.T) {
 func TestDefaultSeederSkipsStagingAndProduction(t *testing.T) {
 	for _, environment := range []string{"staging", "production"} {
 		t.Run(environment, func(t *testing.T) {
-			client := tests.New(t, laraveltest.Env(map[string]string{"APP_ENV": environment}))
+			client := tests.NewAccounts(t, laraveltest.Env(map[string]string{"APP_ENV": environment}))
 			client.Seed().AssertDatabaseCount("users", 0)
 		})
 	}

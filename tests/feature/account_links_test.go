@@ -17,7 +17,7 @@ import (
 )
 
 func TestPasswordRecoveryUsesSingleUseLinksAndRevokesExistingSessions(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	emails := mailtest.New(client)
 	user := client.Create(factories.User)
 	existing := client.NewBrowser()
@@ -54,7 +54,7 @@ func TestPasswordRecoveryUsesSingleUseLinksAndRevokesExistingSessions(t *testing
 }
 
 func TestPasswordResetLinkExpires(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	emails := mailtest.New(client)
 	user := client.Create(factories.User)
 	client.Post("/forgot-password", url.Values{"email": {user.Email}}).AssertValid()
@@ -73,7 +73,7 @@ func TestPasswordResetLinkExpires(t *testing.T) {
 }
 
 func TestVerificationRequiresMatchingAccountAndReturnsAfterLogin(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	emails := mailtest.New(client)
 	user := client.Create(factories.User.State(factories.Unverified))
 	other := client.Create(factories.User.State(factories.Unverified))
@@ -105,7 +105,7 @@ func TestVerificationRequiresMatchingAccountAndReturnsAfterLogin(t *testing.T) {
 }
 
 func TestVerificationRejectsExpiredAndOldAddressLinks(t *testing.T) {
-	client := tests.New(t)
+	client := tests.NewAccounts(t)
 	emails := mailtest.New(client)
 	user := client.Create(factories.User.State(factories.Unverified))
 	client.Post("/login", url.Values{"email": {user.Email}, "password": {"password"}}).AssertAuthenticated()

@@ -1,0 +1,181 @@
+import { zip, unzip, strToU8, strFromU8, type Unzipped } from 'fflate';
+import { z } from 'zod';
+import { database, assetId, smallImage } from './records';
+import { checkImage, documentSchema, type Project } from './library';
+import { type Design } from './model';
+import { preference, remember } from './language';
+
+const settings = ['colors', 'templates', 'stock', 'theme', 'lang'];
+const id = z.uuid();
+const date = z.int().nonnegative();
+const header = z.strictObject({
+    version: z.literal(1),
+    projects: z.array(
+        z.strictObject({
+            id,
+            revision: z.int().positive(),
+            updated: date,
+            deleted: date.optional(),
+            preset: z.boolean(),
+            asset: z.boolean().optional(),
+            design: z.unknown(),
+        }),
+    ),
+    history: z.array(z.strictObject({ id, project: id, date, name: z.string().max(120), design: z.unknown() })),
+    profiles: z.array(
+        z.strictObject({
+            name: z.string().min(1).max(80),
+            dx: z.number(),
+            dy: z.number(),
+            scale: z.number().min(80).max(120),
+        }),
+    ),
+    preferences: z.record(z.string(), z.string().max(10000)),
+});
+export async function backup() {
+    const db = await database();
+    try {
+        const tx = db.transaction(['projects', 'assets', 'history', 'profiles', 'preferences'], 'readwrite');
+        const projects = await tx.objectStore('projects').getAll();
+        const history = await tx.objectStore('history').getAll();
+        const profiles = await tx.objectStore('profiles').getAll();
+        const assets = new Map((await tx.objectStore('assets').getAll()).map((a) => [a.id, a.src]));
+        const preferences: Record<string, string> = {};
+        for (const key of settings) {
+            const value = preference(key);
+            if (value) {
+                preferences[key] = value;
+                await tx.objectStore('preferences').put(value, key);
+            }
+        }
+        await tx.done;
+        const files: Unzipped = {};
+        for (const { design } of [...projects, ...history])
+            for (const e of design.elements)
+                if (e.type === 'image') {
+                    const ref = String(e.asset),
+                        src = assets.get(ref) ?? ref;
+                    const key = ref.startsWith('asset:') ? ref : await assetId(src);
+                    files['assets/' + key.slice(6)] = strToU8(src);
+                    e.asset = key;
+                }
+        files['library.json'] = strToU8(JSON.stringify({ version: 1, projects, history, profiles, preferences }));
+        const bytes = await new Promise<Uint8Array>((resolve, reject) =>
+            zip(files, { level: 3 }, (err, data) => (err ? reject(err) : resolve(data))),
+        );
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'application/zip' }));
+        link.download = 'Sticker-Gen.sticker.zip';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } finally {
+        db.close();
+    }
+}
+export async function validateBackup(file: File) {
+    if (file.size > 512000000) throw Error();
+    let bytes = 0,
+        invalid = false;
+    const entries = new Set<string>();
+    const input = new Uint8Array(await file.arrayBuffer());
+    const files = await new Promise<Unzipped>((resolve, reject) =>
+        unzip(
+            input,
+            {
+                filter: (f) => {
+                    if (entries.has(f.name)) invalid = true;
+                    entries.add(f.name);
+                    bytes += f.originalSize;
+                    if (
+                        bytes > 750000000 ||
+                        !(
+                            f.name === 'library.json' ||
+                            (/^assets\/[a-f0-9]{64}$/.test(f.name) && f.originalSize < 2800000)
+                        )
+                    )
+                        invalid = true;
+                    return !invalid;
+                },
+            },
+            (err, data) => (err ? reject(err) : resolve(data)),
+        ),
+    );
+    if (invalid) throw Error();
+    const manifest = header.parse(JSON.parse(strFromU8(files['library.json'])));
+    const ids = new Map(manifest.projects.map((p) => [p.id, crypto.randomUUID()]));
+    if (ids.size !== manifest.projects.length || manifest.history.some((r) => !ids.has(r.project))) throw Error();
+    const counts = new Map<string, number>();
+    for (const r of manifest.history) {
+        const key = r.project + (r.name ? 'named' : 'auto');
+        const n = (counts.get(key) ?? 0) + 1;
+        if (n > (r.name ? 10 : 20)) throw Error();
+        counts.set(key, n);
+    }
+    const assets = new Map<string, { src: string; thumb: string }>();
+    for (const [path, data] of Object.entries(files)) {
+        if (path === 'library.json') continue;
+        const src = strFromU8(data),
+            ref = await assetId(src);
+        if (ref.slice(6) !== path.slice(7) || !/^data:image\/(png|jpeg|webp);base64,/.test(src)) throw Error();
+        await checkImage(src);
+        assets.set(ref, { src, thumb: await smallImage(src) });
+    }
+    function design(value: unknown) {
+        const d = value as Design;
+        const refs = new Map<string, string>();
+        const elements = d.elements.map((e) => {
+            if (e.type !== 'image') return e;
+            const file = assets.get(String(e.asset));
+            if (!file) throw Error();
+            refs.set(e.id, String(e.asset));
+            return { ...e, asset: file.src };
+        });
+        const result = documentSchema.parse({ ...d, elements });
+        return {
+            ...result,
+            version: 2 as const,
+            elements: result.elements.map((e) => (e.type === 'image' ? { ...e, asset: refs.get(e.id)! } : e)),
+        };
+    }
+    const projects: Project[] = manifest.projects.map((p) => ({ ...p, id: ids.get(p.id)!, design: design(p.design) }));
+    const history = manifest.history.map((r) => ({
+        ...r,
+        id: crypto.randomUUID(),
+        project: ids.get(r.project)!,
+        design: design(r.design),
+    }));
+    return {
+        projects: projects.length,
+        history: history.length,
+        profiles: manifest.profiles.length,
+        assets: assets.size,
+        async restore() {
+            const db = await database();
+            try {
+                const tx = db.transaction(
+                    ['projects', 'history', 'assets', 'thumbs', 'profiles', 'preferences'],
+                    'readwrite',
+                );
+                for (const [id, a] of assets) {
+                    await tx.objectStore('assets').put({ id, src: a.src });
+                    await tx.objectStore('thumbs').put({ id, src: a.thumb });
+                }
+                for (const p of projects) await tx.objectStore('projects').add(p);
+                for (const h of history) await tx.objectStore('history').add(h);
+                const store = tx.objectStore('profiles');
+                for (const p of manifest.profiles) {
+                    let name = p.name,
+                        n = 2;
+                    while (await store.getKey(name)) name = p.name.slice(0, 70) + ' ' + n++;
+                    await store.add({ ...p, name });
+                }
+                const prefs = settings.filter((k) => manifest.preferences[k] && !preference(k));
+                for (const k of prefs) await tx.objectStore('preferences').put(manifest.preferences[k], k);
+                await tx.done;
+                for (const k of prefs) remember(k, manifest.preferences[k]);
+            } finally {
+                db.close();
+            }
+        },
+    };
+}
