@@ -1,6 +1,8 @@
-# Sticker Gen 2.0
+# Sticker Gen 2.4
 
 Create labels, populate them from a spreadsheet, and print measured sheets in a guest workspace. The Laravel Go server serves Inertia pages. React handles editing, storage, barcode generation and printing in the browser.
+
+See [release notes for 2.1–2.4](CHANGELOG.md) for workflow changes and compatibility.
 
 ## Local startup
 
@@ -15,6 +17,14 @@ npm start
 Open [Sticker Gen](http://127.0.0.1:18780). The local startup scripts generate an ephemeral application key and use memory sessions and cache. No database, worker, email delivery or Redis service is needed. Use `npm run dev` for Air and Vite during development. For a hosted environment, configure a persistent application key and HTTPS.
 
 The production build generates the install icons and a versioned service worker. Load the app once on localhost or HTTPS and allow caching to finish before disconnecting. Use the same browser profile and URL offline. Where supported, install from the browser menu. When an update is offered, finish edits in all tabs, check the save status and return to the gallery to activate it.
+
+## Fast workflows
+
+- Press **Ctrl/Command + K** outside a text field to search commands and shortcuts. Select layers and use **More → Save artwork** to create a reusable block. Each insertion is independent.
+- In text properties, enable **Shrink to fit** and set a minimum size. Check the print review for rows that still overflow. Resolve blocking issues and check each warning before continuing.
+- Open **Print configurations** to save stock, page selection, copies, skipped positions, column names and a printer profile reference. Import matching data again before applying a configuration. **Production guides** offers a safe area, bleed and crop marks. Use bleed only on rectangular plain-paper layouts with clearance for the extra artwork.
+- Use **Organize** to select projects, apply tags, or move them to nested paths such as `Tea/Green`. Folders exist while projects use those paths. **Recent** shows the ten latest edits. For older projects without creation dates the earliest available modification time is used.
+- **Backup** shows estimated storage and when the last archive was created. A reminder appears after seven days of changes without a new backup. Dismissing it postpones the next reminder for a week.
 
 ## Working with labels
 
@@ -47,7 +57,7 @@ Projects live in IndexedDB in the current browser profile and origin, including 
 
 - **History** retains the latest 20 automatic checkpoints, created on changes at most once every five minutes, and ten named checkpoints per design. Restore in place or as a copy. Trash retains deleted items for 30 days unless permanently deleted earlier.
 - **Backup** downloads a versioned `.sticker.zip` with projects, personal templates, sheet presets, reusable artwork, deduplicated images, retained history, trash, printer profiles and preferences. Review the import summary before restoring. Restored projects receive independent IDs. Store downloads outside your browser to recover from device loss or cleared site storage.
-- Version 1 projects upgrade in memory and persist as version 2 on save. Portable `.sticker.json` files use integer micrometres, point sizes and embedded PNG, JPEG or WebP data. Private PHP asset IDs require their original images.
+- Versions 1 and 2 remain readable. Saving uses version 2 unless automatic fitting requires version 3. Library archives with new metadata use version 2. Version 1 archives can still be restored. Save and close older tabs before upgrading IndexedDB. If an upgrade fails, reopen the browser without clearing site data. Portable `.sticker.json` files use integer micrometres, point sizes and embedded PNG, JPEG or WebP data. Private PHP asset IDs require their original images.
 - Spreadsheet records stay in memory and disappear when the editor closes. Projects, checkpoints and library archives keep placeholders. Printed pages, PDF and PNG exports contain the resolved data.
 
 The editor supports 100 layers, 500 positions per sheet, images up to 2 MiB and 4,096 pixels per side, and up to 5,000 labels and 250 pages per print job.

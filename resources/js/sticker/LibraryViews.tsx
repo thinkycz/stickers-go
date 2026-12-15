@@ -1,8 +1,9 @@
+import { StorageDetails, ImageInventory } from './StorageDetails';
 import { useEffect, useState } from 'react';
 import { t } from './language';
 import { type Project, imageData, project, save } from './library';
 import { type Design, item, blank } from './model';
-import { failure, type Checkpoint, versions, purge, loadDesign, list } from './records';
+import { loadThumbnails, failure, type Checkpoint, versions, purge, loadDesign, list } from './records';
 import { motifs } from './ornaments';
 import { Artwork } from './Artwork';
 import { Modal } from './ui';
@@ -26,7 +27,7 @@ export function Storage() {
         </p>
     );
 }
-export function Backup() {
+export function Backup({ refresh }: { refresh: () => Promise<void> }) {
     const [plan, show] = useState<Awaited<ReturnType<typeof validateBackup>>>(),
         [busy, wait] = useState(false),
         [message, notify] = useState('');
@@ -52,6 +53,7 @@ export function Backup() {
         <article>
             <h1>{t('Backup')}</h1>
             <Storage />
+            {!busy && <StorageDetails />}
             <p>{t('Includes designs, images, trash, checkpoints and profiles. Spreadsheet rows are excluded.')}</p>
             <fieldset disabled={busy}>
                 <button
@@ -82,13 +84,15 @@ export function Backup() {
                     <>
                         <p>
                             {t('Projects')} · {plan.projects} / {t('History')} · {plan.history} / {t('Images')} ·{' '}
-                            {plan.assets} / {t('Printer profile')} · {plan.profiles}
+                            {plan.assets} / {t('Print configurations')} · {plan.jobs} / {t('Printer profile')} ·{' '}
+                            {plan.profiles}
                         </p>
                         <button
                             className="primary"
                             onClick={() =>
                                 void task(async () => {
                                     await plan.restore();
+                                    await refresh();
                                     show(undefined);
                                     notify('Restored');
                                 })
@@ -211,7 +215,15 @@ export function Assets({ insert }: { insert?: (d: Design) => void }) {
                                 ))}
                             </div>
                             {insert ? (
-                                <button onClick={() => void loadDesign(p.design).then(insert)}>{t('Insert')}</button>
+                                <button
+                                    onClick={() =>
+                                        void loadDesign(p.design)
+                                            .then(insert)
+                                            .catch(() => alert(t('Missing image')))
+                                    }
+                                >
+                                    {t('Insert')}
+                                </button>
                             ) : (
                                 <button
                                     onClick={() =>
@@ -226,6 +238,7 @@ export function Assets({ insert }: { insert?: (d: Design) => void }) {
                         </section>
                     ))}
             </div>
+            {!insert && <ImageInventory key={projects.map((p) => p.id + p.revision).join()} />}
             <h3>{t('Icons')}</h3>
             <div className="wrap">
                 {Object.entries(motifs).map(([key, path]) => (
@@ -257,12 +270,14 @@ export function Assets({ insert }: { insert?: (d: Design) => void }) {
     );
 }
 export function History({
+    current,
     id,
     checkpoint,
     restore,
     create,
     close,
 }: {
+    current: Design;
     id: string;
     checkpoint: (name: string) => Promise<boolean>;
     restore: (d: Design) => void;
@@ -270,9 +285,13 @@ export function History({
     close: () => void;
 }) {
     const [rows, set] = useState<Checkpoint[]>([]);
+    const [comparison, compare] = useState<Design>();
     useEffect(() => {
         void versions(id)
-            .then(set)
+            .then(async (rows) => {
+                await loadThumbnails(rows);
+                set(rows);
+            })
             .catch(() => {});
     }, [id]);
     async function apply(r: Checkpoint, copy = false) {
@@ -298,6 +317,20 @@ export function History({
             >
                 {t('Checkpoint')}
             </button>
+            {comparison && (
+                <div className="comparison">
+                    {[current, comparison].map((design, i) => (
+                        <div key={i}>
+                            <strong>
+                                {t(i ? 'Checkpoint' : 'Current')} · {design.name}
+                            </strong>
+                            <div style={{ aspectRatio: design.sheet.sw / design.sheet.sh }}>
+                                <Artwork d={design} />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
             {rows.map((r) => (
                 <div key={r.id} className="stockRow row">
                     <div style={{ maxWidth: 100 }}>
@@ -307,6 +340,15 @@ export function History({
                         <b>{r.name || t('Automatic')}</b>
                         <small>{new Date(r.date).toLocaleString()}</small>
                     </div>
+                    <button
+                        onClick={() =>
+                            void loadDesign(r.design)
+                                .then(compare)
+                                .catch(() => alert(t('Missing image')))
+                        }
+                    >
+                        {t('Compare')}
+                    </button>
                     <button onClick={() => void apply(r)}>{t('Restore')}</button>
                     <button onClick={() => void apply(r, true)}>{t('Save a copy')}</button>
                 </div>

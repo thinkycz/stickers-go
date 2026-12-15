@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { configuration, type Configuration, type Page, usage } from './jobs';
 import { type Design } from './model';
 import { itemName } from './Inspector';
-import { database, profiles } from './records';
+import { changed, database, profiles } from './records';
 import { neutral, type Profile } from './Profiles';
 import { NumberBox, Choice } from './ui';
 import { t } from './language';
@@ -51,7 +51,7 @@ export function Configurations({
             try {
                 if (action && next) {
                     const record = configuration.parse({
-                        ...(['Rename', 'Duplicate'].includes(action) ? selected : value),
+                        ...(['Rename', 'Duplicate', 'Delete'].includes(action) ? selected : value),
                         name: next,
                     });
                     const tx = db.transaction('jobs', 'readwrite');
@@ -63,6 +63,7 @@ export function Configurations({
                             if (action === 'Rename') await tx.store.delete(name);
                         }
                         await tx.done;
+                        changed();
                     } catch (err) {
                         await tx.done.catch(() => {});
                         throw err;
@@ -121,6 +122,7 @@ export function Calibration({
     return (
         <section>
             <p>1. {t('Print the reference at actual size')}</p>
+            <button onClick={print}>{t('Print reference')}</button>
             <button
                 onClick={() => {
                     set(neutral);
@@ -158,7 +160,7 @@ export function Summary({ d, pages }: { d: Design; pages: Page[] }) {
     return (
         <section className="usage">
             <strong>
-                {labels} {t('labels')} · {pages.length} {t('Sheets')} · {percent}%
+                {t('Label')} × {labels} · {t('Sheet')} × {pages.length} · {percent}%
             </strong>
             <meter min={0} max={100} value={percent} aria-label={t('Utilization')} />
             <small>

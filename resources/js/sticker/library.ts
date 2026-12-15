@@ -1,3 +1,4 @@
+import { t } from './language';
 import { z } from 'zod';
 import { valid, type Design } from './model';
 
@@ -5,6 +6,9 @@ export interface Project {
     id: string;
     revision: number;
     updated: number;
+    created?: number;
+    folder?: string;
+    tags?: string[];
     design: Design;
     preset: boolean;
     deleted?: number;
@@ -52,7 +56,7 @@ const base = {
     motif: z.string().max(40).optional(),
     hidden: z.boolean(),
 };
-function schema(stored: boolean) {
+function schema(mode: 'packed' | 'editing' | 'portable') {
     const element = z.discriminatedUnion('type', [
         z.strictObject({
             ...base,
@@ -95,12 +99,18 @@ function schema(stored: boolean) {
         z.strictObject({
             ...base,
             type: z.literal('image'),
-            asset: stored
-                ? z.string().regex(/^asset:[a-f0-9]{64}$/)
-                : z
-                      .string()
-                      .max(2796230)
-                      .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/),
+            asset:
+                mode === 'editing'
+                    ? z
+                          .string()
+                          .max(2796230)
+                          .regex(/^data:image\/(png|jpeg|webp);base64,/)
+                    : mode === 'packed'
+                      ? z.string().regex(/^asset:[a-f0-9]{64}$/)
+                      : z
+                            .string()
+                            .max(2796230)
+                            .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/),
             opacity: z.number().min(0).max(1),
             contain: z.boolean(),
             crop: z.number().min(1).max(10).optional(),
@@ -140,24 +150,15 @@ function schema(stored: boolean) {
             .refine((items) => new Set(items.map((e) => e.id)).size === items.length),
     });
 }
-export const documentSchema = schema(false);
-const packedSchema = schema(true);
-export function checkedDesign(d: Design, stored = false, editing = false) {
+export const documentSchema = schema('portable');
+const schemas = { packed: schema('packed'), editing: schema('editing'), portable: documentSchema };
+export function checkedDesign(d: Design, mode: keyof typeof schemas = 'portable') {
     const normalized: Design = {
         ...d,
         version: d.elements.some((e) => e.type === 'text' && e.minSize !== undefined) ? 3 : 2,
         name: d.name.trim() || t('Untitled'),
     };
-    const result = (stored || editing ? packedSchema : documentSchema).safeParse(
-        editing
-            ? {
-                  ...normalized,
-                  elements: d.elements.map((e) =>
-                      e.type === 'image' ? { ...e, asset: 'asset:' + '0'.repeat(64) } : e,
-                  ),
-              }
-            : normalized,
-    );
+    const result = schemas[mode].safeParse(normalized);
     if (!result.success) {
         const issue = result.error.issues[0];
         const [, index, field] = issue.path;
@@ -204,4 +205,3 @@ export async function importProject(file: File) {
     for (const e of d.elements) if (e.type === 'image') await checkImage(e.asset);
     return d;
 }
-import { t } from './language';

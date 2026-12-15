@@ -42,14 +42,15 @@ import { t, preference, remember } from './language';
 
 type Props = {
     initial: Project;
+    initialError?: string;
     presets: Project[];
     create: (d: Design) => void;
     savePreset: (p: Project) => Promise<boolean>;
     dark: boolean;
     toggle: () => void;
 };
-export function Editor({ initial, presets, create, savePreset, dark, toggle }: Props) {
-    const { checkpoint, d, commit, preview, status, flush, saveCopy, undo, stack } = useDesign(initial);
+export function Editor({ initial, initialError, presets, create, savePreset, dark, toggle }: Props) {
+    const { checkpoint, d, commit, preview, status, flush, saveCopy, undo, stack } = useDesign(initial, initialError);
     const [ids, setIds] = useState<string[]>([]),
         [mode, modeSet] = useState('Design'),
         [modal, show] = useState(''),
@@ -108,7 +109,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
             '⌘/Ctrl A',
             mode !== 'Design',
         ],
-        ['Duplicate', () => duplicate(), '⌘/Ctrl D', noSelection],
+        ['Duplicate', () => duplicate(), '⌘/Ctrl D', noSelection || selected.length + d.elements.length > 100],
         ['Delete', remove, '⌫', noSelection || selected.every((e) => e.locked)],
         ...['Group', 'Forward', 'Backward'].map((label): Command => [
             label,
@@ -174,7 +175,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
                 </div>
             </header>
             {failed && (
-                <div role="alert">
+                <div role="alert" className="wrap">
                     {t(status)} <button onClick={() => void saveCopy()}>{t('Save a copy')}</button>
                     <button onClick={() => void flush()}>{t('Try again')}</button>
                     <button onClick={() => download(d)}>{t('Download')}</button>
@@ -277,7 +278,14 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
                             </>
                         ) : (
                             <div className="paperArea">
-                                <div style={{ width: 'min(85%, ' + (d.sheet.w / d.sheet.h) * 71 + 'dvh)' }}>
+                                <div
+                                    style={
+                                        {
+                                            width: 'min(85%, ' + (d.sheet.w / d.sheet.h) * 71 + 'dvh)',
+                                            '--ratio': d.sheet.w / d.sheet.h,
+                                        } as React.CSSProperties
+                                    }
+                                >
                                     <Paper d={d} />
                                 </div>
                             </div>
@@ -428,6 +436,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
             )}
             {modal === 'history' && (
                 <History
+                    current={d}
                     id={initial.id}
                     create={create}
                     close={() => show('')}

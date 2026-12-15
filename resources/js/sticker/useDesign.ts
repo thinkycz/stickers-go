@@ -6,9 +6,9 @@ import { failure } from './records';
 import { history } from './history';
 import { t } from './language';
 
-export function useDesign(initial: Project) {
+export function useDesign(initial: Project, initialError = 'Save failed') {
     const [d, set] = useState(initial.design),
-        [status, report] = useState(initial.revision ? 'Saved' : 'Save failed');
+        [status, report] = useState(initial.revision ? 'Saved' : initialError);
     const [stack] = useState(history);
     const record = useRef(initial),
         latest = useRef(initial.design),
@@ -16,7 +16,7 @@ export function useDesign(initial: Project) {
         timer = useRef<number>(0);
     function enqueue(mode: 'save' | 'copy' | 'checkpoint', name?: string) {
         clearTimeout(timer.current);
-        const snapshot = latest.current;
+
         queue.current = queue.current.then(async () => {
             if (mode === 'save' && record.current.revision && latest.current === record.current.design) return true;
             report('Saving…');
@@ -30,7 +30,7 @@ export function useDesign(initial: Project) {
                     }
                 }
                 if (mode === 'checkpoint')
-                    record.current = await save({ ...record.current, design: snapshot }, false, name);
+                    record.current = await save({ ...record.current, design: latest.current }, false, name);
                 while (!record.current.revision || latest.current !== record.current.design)
                     record.current = await save({ ...record.current, design: latest.current });
                 report('Saved');
@@ -48,7 +48,7 @@ export function useDesign(initial: Project) {
     const checkpoint = (name: string) => enqueue('checkpoint', name);
     function commit(next: Design, before: Design | null = d) {
         try {
-            checkedDesign(next, false, true);
+            checkedDesign(next, 'editing');
         } catch (err) {
             set(latest.current);
             alert(String(err));

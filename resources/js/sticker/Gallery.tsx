@@ -1,3 +1,4 @@
+import { Reminder, useOrganization } from './Organization';
 import { Assets, Trash, Backup, Storage } from './LibraryViews';
 import { Images, Archive } from 'lucide-react';
 import { TemplateShelf } from './TemplateShelf';
@@ -99,6 +100,7 @@ export function NewDesign({ create, presets, close }: { create: Create; presets:
     );
 }
 export function Gallery({
+    refresh,
     path,
     projects,
     create,
@@ -106,6 +108,7 @@ export function Gallery({
     dark,
     toggle,
 }: {
+    refresh: () => Promise<void>;
     path: string;
     projects: Project[];
     create: Create;
@@ -117,7 +120,7 @@ export function Gallery({
         [search, setSearch] = useState(''),
         [star, setStar] = useState(false);
     const presets = projects.filter((p) => p.preset && !p.deleted);
-    const items = projects.filter(
+    const base = projects.filter(
         (p) =>
             !p.deleted &&
             !p.asset &&
@@ -125,6 +128,7 @@ export function Gallery({
             (!star || p.design.favourite) &&
             p.design.name.toLowerCase().includes(search.toLowerCase()),
     );
+    const { items, controls, meta } = useOrganization(projects, base, refresh);
     const home = path === '/',
         templates = path === '/templates';
     const info: Record<string, string[]> = {
@@ -190,7 +194,7 @@ export function Gallery({
                 ) : path === '/trash' ? (
                     <Trash projects={projects} />
                 ) : path === '/backup' ? (
-                    <Backup />
+                    <Backup refresh={refresh} />
                 ) : article ? (
                     <article>
                         {article.map((line, i) => (i ? <p key={i}>{t(line)}</p> : <h1 key={i}>{t(line)}</h1>))}
@@ -234,12 +238,15 @@ export function Gallery({
                                     />
                                     <Button label="Favourites" active={star} run={() => setStar(!star)} icon={Star} />
                                 </div>
+                                {home && <Reminder projects={projects} />}
+                                {controls}
                                 {!items.length && (
                                     <p>{t(home ? 'No matching designs' : 'Save a preset from Sheet settings.')}</p>
                                 )}
                                 <div className="cards">
                                     {items.map((p) => (
                                         <section key={p.id}>
+                                            {meta(p)}
                                             <Tile
                                                 d={p.design}
                                                 open={() => (p.preset ? create(clone(p.design)) : openProject(p.id))}
@@ -292,7 +299,11 @@ export function Gallery({
                                                 <Button
                                                     small
                                                     label="Export project"
-                                                    run={() => void loadDesign(p.design).then(download)}
+                                                    run={() =>
+                                                        void loadDesign(p.design)
+                                                            .then(download)
+                                                            .catch(() => alert(t('Missing image')))
+                                                    }
                                                     icon={Download}
                                                 />
                                                 <Button

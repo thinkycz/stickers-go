@@ -105,6 +105,15 @@ test('touch controls, sheet validation and calibration', async ({ browser, baseU
     await button(page, 'Blank label').tap();
     await button(page, 'Text').tap();
     await button(page, 'Properties').tap();
+    await expect
+        .poll(async () =>
+            page.evaluate(
+                () =>
+                    document.querySelector('.board')!.getBoundingClientRect().bottom <=
+                    document.querySelector('aside.opened')!.getBoundingClientRect().top,
+            ),
+        )
+        .toBe(true);
     await page.getByLabel('Content').fill('Mobile');
     await page.locator('.mobileClose').tap();
     await expect(page.locator('.board')).toContainText('Mobile');

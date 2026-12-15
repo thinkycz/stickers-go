@@ -30,3 +30,22 @@ test('component copies have independent layer ids', async ({ page }) => {
     await page.keyboard.press('Delete');
     await expect(page.locator('.hit')).toHaveCount(2);
 });
+test('text shrinks for long spreadsheet values only', async ({ page }) => {
+    const d = blank('Sizes');
+    const text = item('text', d.sheet, '{title}');
+    if (text.type !== 'text') throw Error();
+    d.version = 3;
+    d.elements = [{ ...text, w: 22000, minSize: 4 }];
+    await open(page, d);
+    await button(page, 'Batch data').click();
+    await page.getByLabel('Paste data').fill('title,qty\nTea,1\nLemon ginger tea,1');
+    await page.getByText('Use rows').click();
+    await button(page, 'Print preview').click();
+    await expect(button(page, 'Download PDF')).toBeEnabled();
+    const sizes = await page
+        .locator('.paper .art text')
+        .evaluateAll((nodes) => nodes.map((n) => (Number(n.getAttribute('font-size')) * 72) / 25400));
+    expect(sizes[0]).toBeCloseTo(14);
+    expect(sizes[1]).toBeLessThan(sizes[0]);
+    expect(sizes[1]).toBeGreaterThanOrEqual(4);
+});

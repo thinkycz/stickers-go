@@ -3,11 +3,12 @@ import { useEffect, useState } from 'react';
 import { Gallery, NewDesign, openProject } from '../sticker/Gallery';
 import { Editor } from '../sticker/Editor';
 import { project, loadDesign, list, save, type Project } from '../sticker/library';
+import { MissingImage, failure } from '../sticker/records';
 import { type Design } from '../sticker/model';
 import { locale, preference, remember, t } from '../sticker/language';
 import '../../css/studio.css';
 
-let temporary: Project | undefined;
+let temporary: { project: Project; reason: string } | undefined;
 export default function Studio() {
     const url = usePage().url;
     const path = url.split('?')[0];
@@ -50,15 +51,20 @@ export default function Studio() {
             .then(async (data) => {
                 const active = data.find((p) => p.id === id && !p.deleted);
                 if (active) active.design = await loadDesign(active.design);
+                if (active && temporary?.project.id === active.id) temporary = undefined;
                 setProjects(data);
                 if (path === '/studio') {
                     const last = data.find((p) => !p.preset && !p.deleted && !p.asset && !p.design.template);
                     if (last) router.visit('/studio/' + last.id, { replace: true });
                 }
             })
-            .catch(() => {
+            .catch((err) => {
                 setProjects([]);
-                setWarning('Storage unavailable. Reopen this browser and retry. Keep existing site data.');
+                setWarning(
+                    err instanceof MissingImage
+                        ? 'Missing image. Restore a backup as a copy.'
+                        : 'Storage unavailable. Reopen this browser and retry. Keep existing site data.',
+                );
             });
     }, [path]);
     function toggle() {
@@ -70,8 +76,8 @@ export default function Studio() {
         try {
             await save(p);
             temporary = undefined;
-        } catch {
-            temporary = p;
+        } catch (err) {
+            temporary = { project: p, reason: failure(err) };
         }
         openProject(p.id);
     }
@@ -86,7 +92,9 @@ export default function Studio() {
         }
     }
     const current =
-        temporary?.id === id ? temporary : projects?.find((p) => p.id === id && !p.preset && !p.deleted && !p.asset);
+        temporary && temporary.project.id === id
+            ? temporary.project
+            : projects?.find((p) => p.id === id && !p.preset && !p.deleted && !p.asset);
     return (
         <div className={'sg' + (dark ? ' dark' : '')}>
             <Head title="Sticker Gen" />
@@ -117,6 +125,7 @@ export default function Studio() {
                     <Editor
                         key={current.id}
                         initial={current}
+                        initialError={temporary && temporary.project.id === id ? temporary.reason : undefined}
                         dark={dark}
                         toggle={toggle}
                         create={(d) => void create(d)}
@@ -136,6 +145,7 @@ export default function Studio() {
                 )
             ) : (
                 <Gallery
+                    refresh={async () => setProjects(await list())}
                     path={path}
                     projects={projects}
                     create={(d) => void create(d)}

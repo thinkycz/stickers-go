@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { type Design, type Item, item } from './model';
 import { expand } from './geometry';
 import { t } from './language';
@@ -83,7 +83,7 @@ export function useCommands({ d, ids, setIds, commit, mode, modeChange, modal, s
         }
         add([e]);
     }
-    useEffect(() => {
+    useLayoutEffect(() => {
         function key(ev: KeyboardEvent) {
             if (modal || document.querySelector('dialog[open]')) return;
             const k = ev.key.toLowerCase(),
@@ -153,7 +153,15 @@ export function useCommands({ d, ids, setIds, commit, mode, modeChange, modal, s
         return () => window.removeEventListener('keydown', key);
     });
 
-    return { add, select, duplicate, remove, insert, action, canPaste: !!clipboard.current.length };
+    return {
+        add,
+        select,
+        duplicate,
+        remove,
+        insert,
+        action,
+        canPaste: !!clipboard.current.length && clipboard.current.length + d.elements.length <= 100,
+    };
 }
 export type Command = [string, () => void, string?, boolean?];
 export function Palette({ commands, close }: { commands: Command[]; close: () => void }) {
@@ -169,6 +177,7 @@ export function Palette({ commands, close }: { commands: Command[]; close: () =>
         <Modal title="Commands" close={close}>
             <input
                 type="search"
+                data-initial-focus
                 aria-label={t('Search')}
                 placeholder={t('Search')}
                 value={search}

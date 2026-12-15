@@ -17,6 +17,17 @@ export function TemplateShelf({ projects, create }: { projects: Project[]; creat
         [favs, favorite] = useState(preference('templates')?.split('|') ?? []),
         [star, filter] = useState(false),
         [preview, show] = useState<Design>();
+    const [frequent, toggle] = useState(false);
+    const frequency = new Map<string, number>();
+    try {
+        const values: unknown = JSON.parse(preference('frequency') ?? '[]');
+        if (Array.isArray(values))
+            for (const pair of values)
+                if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'number')
+                    frequency.set(pair[0], pair[1]);
+    } catch {
+        /* Ignore invalid preferences */
+    }
     const all = [
         ...projects.filter((p) => p.design.template).map((p) => ({ category: 'Personal', d: p.design })),
         ...templates,
@@ -31,11 +42,19 @@ export function TemplateShelf({ projects, create }: { projects: Project[]; creat
                     options={{ '': 'All', ...Object.fromEntries([...categories, 'Personal'].map((k) => [k, k])) }}
                     set={choose}
                 />
+                <button className={frequent ? 'active' : ''} onClick={() => toggle(!frequent)}>
+                    {t('Frequently used')}
+                </button>
                 <Button icon={Star} small label="Favourites" active={star} run={() => filter(!star)} />
             </div>
             <p>{t('Food labels are examples. Check ingredients and allergens before printing.')}</p>
             <div className="cards">
-                {all
+                {(frequent
+                    ? all
+                          .filter((x) => frequency.has(x.d.name))
+                          .sort((a, b) => frequency.get(b.d.name)! - frequency.get(a.d.name)!)
+                    : all
+                )
                     .filter(
                         (o) =>
                             (!category || o.category === category) &&
@@ -44,7 +63,14 @@ export function TemplateShelf({ projects, create }: { projects: Project[]; creat
                     )
                     .map(({ category: c, d }, i) => (
                         <section key={i}>
-                            <Tile d={d} open={() => void loadDesign(d).then(show)} />
+                            <Tile
+                                d={d}
+                                open={() =>
+                                    void loadDesign(d)
+                                        .then(show)
+                                        .catch(() => alert(t('Missing image')))
+                                }
+                            />
                             <div className="row actions">
                                 <small>{t(c)}</small>
                                 <Button
@@ -69,7 +95,17 @@ export function TemplateShelf({ projects, create }: { projects: Project[]; creat
                     <div className="largePreview" style={{ aspectRatio: preview.sheet.sw / preview.sheet.sh }}>
                         <Artwork d={preview} />
                     </div>
-                    <button className="primary" onClick={() => create({ ...clone(preview), template: false })}>
+                    <button
+                        className="primary"
+                        onClick={() => {
+                            frequency.set(preview.name, (frequency.get(preview.name) ?? 0) + 1);
+                            remember(
+                                'frequency',
+                                JSON.stringify([...frequency].sort((a, b) => b[1] - a[1]).slice(0, 40)),
+                            );
+                            create({ ...clone(preview), template: false });
+                        }}
+                    >
                         {t('Use template')}
                     </button>
                 </Modal>

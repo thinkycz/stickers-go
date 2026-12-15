@@ -1,12 +1,12 @@
 import { zip, unzip, strToU8, strFromU8, type Unzipped } from 'fflate';
 import { z } from 'zod';
-import { imageRefs, database, assetId, smallImage } from './records';
+import { changed, imageRefs, database, assetId, smallImage } from './records';
 import { checkImage, documentSchema, type Project } from './library';
 import { type Design } from './model';
 import { preference, remember } from './language';
 
 import { configuration } from './jobs';
-const settings = ['colors', 'templates', 'stock', 'theme', 'lang'];
+const settings = ['colors', 'templates', 'stock', 'theme', 'lang', 'frequency'];
 const id = z.uuid();
 const date = z.int().nonnegative();
 const header = z.strictObject({
@@ -17,6 +17,9 @@ const header = z.strictObject({
             id,
             revision: z.int().positive(),
             updated: date,
+            created: date.optional(),
+            folder: z.string().max(512).optional(),
+            tags: z.array(z.string().max(80)).max(50).optional(),
             deleted: date.optional(),
             preset: z.boolean(),
             asset: z.boolean().optional(),
@@ -37,15 +40,19 @@ const header = z.strictObject({
 const zipLimit = 512000000,
     expandedLimit = 750000000;
 export class ArchiveError extends Error {}
-export async function backup(progress: (s: string) => void = () => {}) {
+export async function backup(progress: (s: string) => void = () => {}, selection?: string[]) {
+    const started = Date.now();
     progress('Packing library');
     const db = await database();
     try {
         const tx = db.transaction(['projects', 'assets', 'history', 'profiles', 'preferences', 'jobs'], 'readwrite');
-        const projects = await tx.objectStore('projects').getAll();
-        const history = await tx.objectStore('history').getAll();
-        const jobs = await tx.objectStore('jobs').getAll();
-        const profiles = await tx.objectStore('profiles').getAll();
+        const projects = (await tx.objectStore('projects').getAll()).filter(
+            (p) => !selection || selection.includes(p.id),
+        );
+        if (selection && projects.length !== selection.length) throw new ArchiveError('Invalid records');
+        const history = selection ? [] : await tx.objectStore('history').getAll();
+        const jobs = selection ? [] : await tx.objectStore('jobs').getAll();
+        const profiles = selection ? [] : await tx.objectStore('profiles').getAll();
         const assets = new Map<string, string>();
         for (const id of imageRefs([...projects, ...history])) {
             const file = await tx.objectStore('assets').get(id);
@@ -53,7 +60,7 @@ export async function backup(progress: (s: string) => void = () => {}) {
             assets.set(id, file.src);
         }
         const preferences: Record<string, string> = {};
-        for (const key of settings) {
+        for (const key of selection ? [] : settings) {
             const value = preference(key);
             if (value) {
                 preferences[key] = value;
@@ -73,7 +80,10 @@ export async function backup(progress: (s: string) => void = () => {}) {
                 }
         files['library.json'] = strToU8(
             JSON.stringify({
-                version: jobs.length ? 2 : 1,
+                version:
+                    jobs.length || projects.some((p) => p.created || p.folder || p.tags || p.design.version === 3)
+                        ? 2
+                        : 1,
                 jobs: jobs.length ? jobs : undefined,
                 projects,
                 history,
@@ -95,8 +105,12 @@ export async function backup(progress: (s: string) => void = () => {}) {
         if (bytes.length > zipLimit) throw new ArchiveError('Archive too large');
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'application/zip' }));
-        link.download = 'Sticker-Gen.sticker.zip';
+        link.download = selection ? 'Selection.sticker.zip' : 'Sticker-Gen.sticker.zip';
         link.click();
+        if (!selection) {
+            remember('lastBackup', String(started));
+            if (Number(preference('lastChange')) <= started) remember('dirtySince', '');
+        }
         setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } finally {
         db.close();
@@ -183,6 +197,7 @@ async function inspect(files: Unzipped) {
         design: design(r.design),
     }));
     return {
+        jobs: manifest.jobs.length,
         projects: projects.length,
         history: history.length,
         profiles: manifest.profiles.length,
@@ -220,6 +235,7 @@ async function inspect(files: Unzipped) {
                     const prefs = settings.filter((k) => manifest.preferences[k] && !preference(k));
                     for (const k of prefs) await tx.objectStore('preferences').put(manifest.preferences[k], k);
                     await tx.done;
+                    changed();
                     for (const k of prefs) remember(k, manifest.preferences[k]);
                 } catch (err) {
                     try {

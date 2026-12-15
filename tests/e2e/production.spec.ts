@@ -55,3 +55,26 @@ test('preflight reveals every row and declining a warning cancels output', async
     await click;
     await expect(page.locator('progress')).toHaveCount(0);
 });
+test('calibration corrects measured scale and offsets, excessive bleed blocks output', async ({ page }) => {
+    const d = blank('Calibration');
+    d.elements = [item('text', d.sheet, 'test')];
+    await open(page, d);
+    await button(page, 'Print preview').click();
+    await page.getByLabel('Calibration sheet').check();
+    await page.getByLabel('Measured length (mm)').fill('99');
+    await page.getByLabel('Right error (mm)').fill('1.5');
+    await page.getByLabel('Down error (mm)').fill('2');
+    await page.getByLabel('Down error (mm)').blur();
+    await page.getByRole('button', { name: /Correct ·/ }).click();
+    await expect(page.getByLabel('X (mm)')).toHaveValue('-1.5');
+    await expect(page.getByLabel('Y (mm)')).toHaveValue('-2');
+    await page.locator('summary').filter({ hasText: 'Printer profile' }).click();
+    await expect(page.getByLabel('Scale %')).toHaveValue('101.0101');
+    await page.getByLabel('Calibration sheet').uncheck();
+    await page.getByText('Production guides').click();
+    await page.getByLabel('Plain paper').check();
+    await page.getByLabel('Bleed (mm)').fill('10');
+    await page.getByLabel('Bleed (mm)').blur();
+    await expect(button(page, 'Download PDF')).toBeDisabled();
+    await expect(page.getByRole('alert')).toContainText('Increase margins');
+});
