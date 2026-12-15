@@ -1,12 +1,13 @@
+import { Summary, Configurations, Calibration, Report } from './Production';
 import { Profiles, neutral } from './Profiles';
 import { useReview } from './useReview';
 import { valid } from './model';
-import { useEffect, useState, useRef, useMemo, useId } from 'react';
-import { flushSync } from 'react-dom';
+import { useState, useMemo } from 'react';
+import { useOutput } from './useOutput';
 import { ChevronLeft, ChevronRight, Printer } from 'lucide-react';
-import { Artwork, radius } from './Artwork';
-import { type Design, slot, outside } from './model';
-import { paginate, parse, missingField, substitute, type Row } from './batch';
+
+import { type Design } from './model';
+import { parse, missingField, substitute, type Row } from './batch';
 import { barcode } from './barcode';
 import { t } from './language';
 import { Choice, NumberBox, Modal, Button } from './ui';
@@ -108,28 +109,8 @@ export function BatchPanel({ batch, apply, close }: { batch: Batch; apply: (b: B
         </Modal>
     );
 }
-export function job(
-    d: Design,
-    b: Batch,
-    quantity: number,
-    column: string,
-    skip: Set<number>,
-    from: number,
-    to: number,
-    copies: number,
-) {
-    try {
-        const all = paginate(d, b.rows, quantity, column, skip);
-        if (from < 1 || from > all.length || to > all.length || (to && to < from) || copies < 1 || copies > 50)
-            return [];
-        const chosen = all.slice(from - 1, to || undefined);
-        if (chosen.length * copies > 250 || chosen.reduce((n, page) => n + page.length, 0) * copies > 5000) return [];
-        return Array.from({ length: copies }, () => chosen).flat();
-    } catch {
-        return [];
-    }
-}
-type Page = { pos: number; fields: Row }[];
+import { job, fitsPaper } from './jobs';
+export { job };
 export function check(d: Design, fields: Row, cache?: Map<string, string>) {
     const visible = d.elements.filter((e) => !e.hidden);
     if (!visible.length) return t('Empty design');
@@ -140,110 +121,8 @@ export function check(d: Design, fields: Row, cache?: Map<string, string>) {
     }
     return '';
 }
-export function Paper({
-    d,
-    page,
-    skip,
-    skipped,
-    scale = 100,
-    highlight,
-    dx = 0,
-    dy = 0,
-    cut = false,
-    calibration = false,
-    printing = false,
-    cache,
-}: {
-    d: Design;
-    page?: Page;
-    skip?: (i: number) => void;
-    skipped?: Set<number>;
-    scale?: number;
-    highlight?: string;
-    dx?: number;
-    dy?: number;
-    cut?: boolean;
-    calibration?: boolean;
-    printing?: boolean;
-    cache?: Map<string, string>;
-}) {
-    const s = d.sheet;
-    const id = useId();
-    const cells = new Map(page?.map((c) => [c.pos, c.fields]));
-    return (
-        <div
-            className="paper"
-            style={{
-                aspectRatio: s.w / s.h,
-                ...(printing ? { width: s.w / 1000 + 'mm', height: s.h / 1000 + 'mm' } : {}),
-            }}
-        >
-            {!page && !calibration && (
-                <svg width="0" height="0" aria-hidden="true">
-                    <defs>
-                        <g id={id}>
-                            <Artwork d={d} />
-                        </g>
-                    </defs>
-                </svg>
-            )}
-            {calibration && (
-                <svg className="marks" viewBox={'0 0 ' + s.w + ' ' + s.h}>
-                    <g
-                        transform={'translate(' + dx * 1000 + ' ' + dy * 1000 + ') scale(' + scale / 100 + ')'}
-                        stroke="black"
-                        strokeWidth="160"
-                    >
-                        <path d="M10000 8000V12000M10000 10000H110000M110000 8000V12000" />
-                        <text x="51000" y="8500" fontSize="2900">
-                            100 mm
-                        </text>
-                    </g>
-                </svg>
-            )}
-            {Array.from({ length: s.cols * s.rows }, (_, i) => {
-                const { x, y } = slot(s, i),
-                    fields = cells.get(i);
-                if (printing && !fields && !calibration) return null;
-                const style = {
-                    left: (((x * scale) / 100 + dx * 1000) / s.w) * 100 + '%',
-                    top: (((y * scale) / 100 + dy * 1000) / s.h) * 100 + '%',
-                    width: (s.sw / s.w) * scale + '%',
-                    height: (s.sh / s.h) * scale + '%',
-                    borderRadius: radius(s),
-                };
-                return (
-                    <div
-                        key={i}
-                        style={style}
-                        className={'cell' + (cut || calibration ? ' cut' : '')}
-                        data-slot={i}
-                        data-problem={!printing && highlight && fields?.index === highlight ? true : undefined}
-                    >
-                        {calibration ? (
-                            <b>+</b>
-                        ) : !page ? (
-                            <svg
-                                className="art"
-                                style={{ borderRadius: radius(s) }}
-                                viewBox={'0 0 ' + s.sw + ' ' + s.sh}
-                            >
-                                <use href={'#' + id} />
-                            </svg>
-                        ) : fields ? (
-                            <Artwork d={d} fields={fields} cache={cache} />
-                        ) : null}
-                        {skip && (
-                            <button aria-label={t('Skip position') + ' ' + (i + 1)} onClick={() => skip(i)}>
-                                {skipped?.has(i) ? '×' : ''}
-                            </button>
-                        )}
-                    </div>
-                );
-            })}
-        </div>
-    );
-}
+import { Paper } from './Paper';
+export { Paper };
 export function Print({
     d,
     batch,
@@ -269,111 +148,66 @@ export function Print({
         [highlight, focus] = useState(''),
         [dpi, resolution] = useState(300),
         [transparent, clear] = useState(true),
-        [progress, tick] = useState<number | null>(null),
         [record, pick] = useState(0),
         [cut, cuts] = useState(false),
-        [calibration, calibrate] = useState(false),
-        [busy, wait] = useState(false),
-        [error, fail] = useState('');
+        [calibration, calibrate] = useState(false);
+    const [safe, setSafe] = useState(0),
+        [bleed, setBleed] = useState(0),
+        [marks, setMarks] = useState(false),
+        [plain, setPlain] = useState(false);
     const { dx, dy, scale } = profile;
-    const controller = useRef<AbortController | null>(null);
-    useEffect(() => () => controller.current?.abort(), []);
-    const area = useRef<HTMLDivElement>(null);
+    const padding = bleed + (marks ? 1800 : 0);
+    const incompatible = padding > 0 && (s.shape !== 'rect' || !fitsPaper(s, padding, dx, dy, scale));
+
     const pages = useMemo(
         () => (calibration ? [[]] : job(d, batch, quantity, column, skip, from, to, copies)),
         [d, batch, quantity, column, skip, from, to, copies, calibration],
     );
     const current = Math.max(0, Math.min(index, pages.length - 1));
     const cache = useMemo(() => new Map<string, string>(), [pages]);
-    const findings = useReview(d, pages, calibration);
+    const findings = useReview(d, pages, calibration, safe);
     const issue =
-        !valid(s) || !pages.length
-            ? t('Check quantities, page range and limits (5,000 labels / 250 pages).')
-            : findings === null
-              ? t('Preparing…')
-              : findings.find((f) => f.block)
-                ? t(findings.find((f) => f.block)!.message)
-                : '';
-    async function output(format: 'pdf' | 'label' | 'sheet') {
-        if (issue || !pages.length || progress !== null) return;
-        const abort = new AbortController();
-        controller.current = abort;
-        fail('');
-        tick(0);
-        try {
-            const { makeFile } = await import('./output');
-            const selected =
-                format === 'pdf'
-                    ? pages
-                    : format === 'label'
-                      ? [[pages[current][record] ?? pages[current][0]]]
-                      : [pages[current]];
-            const file = await makeFile({
-                ...profile,
-                d,
-                pages: selected,
-                cut,
-                format,
-                dpi,
-                transparent,
-                progress: tick,
-                signal: abort.signal,
-            });
-            if (abort.signal.aborted) return;
-            const link = document.createElement('a');
-            link.download = d.name + (format === 'pdf' ? '.pdf' : '.png');
-            link.href = URL.createObjectURL(file);
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-        } catch (err) {
-            if (!abort.signal.aborted) {
-                console.error(err);
-                fail('Export failed');
-            }
-        } finally {
-            tick(null);
-        }
-    }
-    const last = slot(s, s.cols * s.rows - 1);
-    const clippedLayer = d.elements.find((e) => !e.hidden && outside(e, s));
-    const overflow =
-        (s.left * scale) / 100 + dx * 1000 < 0 ||
-        (s.top * scale) / 100 + dy * 1000 < 0 ||
-        ((last.x + s.sw) * scale) / 100 + dx * 1000 > s.w ||
-        ((last.y + s.sh) * scale) / 100 + dy * 1000 > s.h ||
-        (!calibration && !!clippedLayer);
-    async function print() {
-        if (issue || busy || progress !== null) return;
-        fail('');
-        flushSync(() => wait(true));
-        try {
-            const root = area.current!;
-            await new Promise((resolve) => requestAnimationFrame(resolve));
-            await document.fonts.ready;
-            const sources = new Set(Array.from(root.querySelectorAll('image'), (n) => n.getAttribute('href')!));
-            const queue = [...sources];
-            await Promise.all(
-                Array.from({ length: 8 }, async () => {
-                    while (queue.length) {
-                        const image = new Image();
-                        image.src = queue.pop()!;
-                        await image.decode();
-                    }
-                }),
-            );
-            const clipped = Array.from(root.querySelectorAll<SVGTextElement>('text')).some((n) => {
-                const b = n.getBBox();
-                return b.width > Number(n.dataset.width) + 5 || b.height > Number(n.dataset.height) + 5;
-            });
-            if ((clipped || overflow) && !confirm(t('Content may be clipped. Print anyway?'))) return;
-            if (root.isConnected) window.print();
-        } catch {
-            fail('Could not prepare images.');
-        } finally {
-            wait(false);
-        }
-    }
-    const props = { d, dx, dy, scale, cut, calibration, cache, highlight };
+        !calibration && incompatible
+            ? t('Increase margins and gaps or disable bleed and crop marks')
+            : !calibration && safe * 2 >= Math.min(s.sw, s.sh)
+              ? t('Reduce safe area')
+              : !calibration && !d.elements.some((e) => !e.hidden)
+                ? t('Empty design')
+                : !valid(s) || !pages.length
+                  ? t('Check quantities, page range and limits (5,000 labels / 250 pages).')
+                  : findings === null
+                    ? t('Preparing…')
+                    : findings.find((f) => f.block)
+                      ? t(findings.find((f) => f.block)!.message)
+                      : '';
+    const { area, print, output, controller, busy, progress, error, overflow, clippedLayer } = useOutput({
+        d,
+        profile,
+        pages,
+        issue,
+        current,
+        record,
+        cut,
+        bleed,
+        marks,
+        dpi,
+        transparent,
+        calibration,
+        findings,
+    });
+    const props = {
+        d,
+        dx,
+        dy,
+        scale,
+        cut,
+        calibration,
+        cache,
+        highlight,
+        safe: calibration ? 0 : safe,
+        bleed: calibration || incompatible ? 0 : bleed,
+        marks: !calibration && !incompatible && marks,
+    };
     return (
         <div className="printing">
             <div className="paperArea">
@@ -413,6 +247,92 @@ export function Print({
             </div>
             <aside>
                 <h3>{t('Print settings')}</h3>
+                {!calibration && (
+                    <>
+                        <Summary d={d} pages={pages} />
+                        <Configurations
+                            value={{
+                                sheet: s,
+                                quantity,
+                                column,
+                                copies,
+                                from,
+                                to,
+                                skip: [...skip],
+                                profile: profile.name,
+                                fields: batch.fields,
+                                cut,
+                                safe,
+                                bleed,
+                                marks,
+                                dpi: dpi as 150 | 300 | 600,
+                                transparent,
+                            }}
+                            apply={(v, p) => {
+                                commit({ ...d, sheet: v.sheet });
+                                qty(v.quantity);
+                                col(v.column);
+                                copy(v.copies);
+                                start(v.from);
+                                end(v.to);
+                                omit(new Set(v.skip));
+                                setProfile(p);
+                                cuts(v.cut);
+                                setSafe(v.safe);
+                                setBleed(v.bleed);
+                                setMarks(v.marks);
+                                setPlain(!!v.bleed || v.marks);
+                                resolution(v.dpi);
+                                clear(v.transparent);
+                                go(0);
+                            }}
+                        />
+                        <details>
+                            <summary>{t('Production guides')}</summary>
+                            <NumberBox
+                                title="Safe area (mm)"
+                                unit="mm"
+                                min={0}
+                                max={50000}
+                                value={safe}
+                                set={setSafe}
+                            />
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    checked={plain}
+                                    onChange={(ev) => {
+                                        setPlain(ev.target.checked);
+                                        setBleed(0);
+                                        setMarks(false);
+                                    }}
+                                />
+                                {t('Plain paper')}
+                            </label>
+                            {plain && (
+                                <>
+                                    <NumberBox
+                                        title="Bleed (mm)"
+                                        unit="mm"
+                                        min={0}
+                                        max={50000}
+                                        value={bleed}
+                                        set={setBleed}
+                                    />
+                                    <label>
+                                        <input
+                                            type="checkbox"
+                                            checked={marks}
+                                            onChange={(ev) => setMarks(ev.target.checked)}
+                                        />
+                                        {t('Crop marks')}
+                                    </label>
+                                    <p>{t('Bleed enlarges artwork on rectangular labels.')}</p>
+                                </>
+                            )}
+                        </details>
+                    </>
+                )}
                 <button className="active" onClick={openBatch}>
                     {t('Batch data')} · {batch.rows.length}
                 </button>
@@ -462,30 +382,20 @@ export function Print({
                     <NumberBox title="Y (mm)" value={dy} set={(dy) => setProfile({ ...profile, dy })} />
                 </div>
                 <Profiles value={profile} set={setProfile} />
-                {calibration && (
-                    <p>
-                        {t(
-                            'Print the 100 mm line. Set scale to 10000 divided by its measured length in mm. Then adjust X and Y and retest.',
-                        )}
-                    </p>
-                )}
-                {findings?.map((f) => (
-                    <div key={f.id + f.message} className="finding">
-                        <button
-                            onClick={() => {
+                {calibration && <Calibration profile={profile} set={setProfile} print={() => void print()} />}
+                {findings && (
+                    <Report
+                        d={d}
+                        findings={findings}
+                        jump={(f, edit) => {
+                            if (edit) locate(f.id, pages[f.page]?.find((c) => c.fields.index === f.index)?.fields);
+                            else {
                                 go(f.page);
                                 focus(f.index);
-                            }}
-                        >
-                            #{f.index} · {t(f.message)}
-                        </button>
-                        <button
-                            onClick={() => locate(f.id, pages[f.page]?.find((c) => c.fields.index === f.index)?.fields)}
-                        >
-                            {t('Edit')}
-                        </button>
-                    </div>
-                ))}
+                            }
+                        }}
+                    />
+                )}
                 <p>{t('Print at actual size, with margins and headers off.')}</p>
                 {(issue || error || overflow) && (
                     <p role="alert">

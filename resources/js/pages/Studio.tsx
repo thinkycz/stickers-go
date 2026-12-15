@@ -20,6 +20,10 @@ export default function Studio() {
         function failed() {
             setWarning('Offline cache unavailable');
         }
+        function blocked() {
+            setWarning('Close other Sticker Gen tabs and reload to upgrade storage');
+        }
+        window.addEventListener('storage-blocked', blocked);
         window.addEventListener('sticker-update', available);
         window.addEventListener('sticker-offline-failed', failed);
         void navigator.serviceWorker
@@ -29,6 +33,7 @@ export default function Studio() {
             })
             .catch(() => {});
         return () => {
+            window.removeEventListener('storage-blocked', blocked);
             window.removeEventListener('sticker-update', available);
             window.removeEventListener('sticker-offline-failed', failed);
         };
@@ -53,7 +58,7 @@ export default function Studio() {
             })
             .catch(() => {
                 setProjects([]);
-                setWarning('Browser storage unavailable. Export your work.');
+                setWarning('Storage unavailable. Reopen this browser and retry. Keep existing site data.');
             });
     }, [path]);
     function toggle() {

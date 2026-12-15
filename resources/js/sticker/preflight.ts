@@ -1,22 +1,26 @@
 import { type Design, outside } from './model';
 import { barcode } from './barcode';
-import { substitute, missingField, type Row } from './batch';
-export type Finding = { page: number; index: string; id: string; message: string; block: boolean };
-export function review(d: Design, pages: { fields: Row }[][]) {
+import { substitute, missingField } from './batch';
+import type { Page } from './jobs';
+export type Finding = { source?: number; page: number; index: string; id: string; message: string; block: boolean };
+export function review(d: Design, pages: Page[], safe = 0) {
     const result: Finding[] = [],
-        cache = new Map<string, string>(),
-        seen = new Set<string>();
+        cache = new Map<string, string>();
     for (const [page, cells] of pages.entries())
-        for (const { fields } of cells)
+        for (const { fields, source } of cells)
             for (const e of d.elements) {
                 if (e.hidden) continue;
                 function issue(message: string, block = false) {
-                    const key = e.id + message;
-                    if (!seen.has(key)) {
-                        seen.add(key);
-                        result.push({ page, index: fields.index, id: e.id, message, block });
-                    }
+                    result.push({ source, page, index: fields.index, id: e.id, message, block });
                 }
+                if (
+                    safe &&
+                    outside(
+                        { ...e, x: e.x - safe, y: e.y - safe },
+                        { ...d.sheet, sw: d.sheet.sw - 2 * safe, sh: d.sheet.sh - 2 * safe },
+                    )
+                )
+                    issue('Outside safe area');
                 if (outside(e, d.sheet)) issue('Clipping risk');
                 if (!('value' in e)) continue;
                 if (missingField(e.value, fields)) {

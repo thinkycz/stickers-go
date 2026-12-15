@@ -44,6 +44,10 @@ async function render(page: Page, design: Design, direct = false) {
 }
 for (const direct of [true, false])
     test('PDF decodes all vector barcode formats independently ' + direct, async ({ page }) => {
+        page.once('dialog', async (dialog) => {
+            expect(dialog.message()).toContain('Review warnings');
+            await dialog.accept();
+        });
         const d = blank('codes');
         Object.assign(d.sheet, { cols: 1, rows: 1, sw: 100000, sh: 180000 });
         const values = {

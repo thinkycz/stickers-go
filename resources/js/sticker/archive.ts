@@ -5,11 +5,13 @@ import { checkImage, documentSchema, type Project } from './library';
 import { type Design } from './model';
 import { preference, remember } from './language';
 
+import { configuration } from './jobs';
 const settings = ['colors', 'templates', 'stock', 'theme', 'lang'];
 const id = z.uuid();
 const date = z.int().nonnegative();
 const header = z.strictObject({
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(2)]),
+    jobs: z.array(configuration).default([]),
     projects: z.array(
         z.strictObject({
             id,
@@ -39,9 +41,10 @@ export async function backup(progress: (s: string) => void = () => {}) {
     progress('Packing library');
     const db = await database();
     try {
-        const tx = db.transaction(['projects', 'assets', 'history', 'profiles', 'preferences'], 'readwrite');
+        const tx = db.transaction(['projects', 'assets', 'history', 'profiles', 'preferences', 'jobs'], 'readwrite');
         const projects = await tx.objectStore('projects').getAll();
         const history = await tx.objectStore('history').getAll();
+        const jobs = await tx.objectStore('jobs').getAll();
         const profiles = await tx.objectStore('profiles').getAll();
         const assets = new Map<string, string>();
         for (const id of imageRefs([...projects, ...history])) {
@@ -68,7 +71,16 @@ export async function backup(progress: (s: string) => void = () => {}) {
                     files['assets/' + key.slice(6)] = strToU8(src);
                     e.asset = key;
                 }
-        files['library.json'] = strToU8(JSON.stringify({ version: 1, projects, history, profiles, preferences }));
+        files['library.json'] = strToU8(
+            JSON.stringify({
+                version: jobs.length ? 2 : 1,
+                jobs: jobs.length ? jobs : undefined,
+                projects,
+                history,
+                profiles,
+                preferences,
+            }),
+        );
         if (Object.values(files).reduce((n, f) => n + f.length, 0) > expandedLimit)
             throw new ArchiveError('Archive too large');
         progress('Checking archive');
@@ -179,7 +191,7 @@ async function inspect(files: Unzipped) {
             const db = await database();
             try {
                 const tx = db.transaction(
-                    ['projects', 'history', 'assets', 'thumbs', 'profiles', 'preferences'],
+                    ['projects', 'history', 'assets', 'thumbs', 'profiles', 'preferences', 'jobs'],
                     'readwrite',
                 );
                 try {
@@ -189,12 +201,21 @@ async function inspect(files: Unzipped) {
                     }
                     for (const p of projects) await tx.objectStore('projects').add(p);
                     for (const h of history) await tx.objectStore('history').add(h);
+                    const names = new Map<string, string>();
                     const store = tx.objectStore('profiles');
                     for (const p of manifest.profiles) {
                         let name = p.name,
                             n = 2;
                         while (await store.getKey(name)) name = p.name.slice(0, 70) + ' ' + n++;
                         await store.add({ ...p, name });
+                        names.set(p.name, name);
+                    }
+                    const jobs = tx.objectStore('jobs');
+                    for (const job of manifest.jobs) {
+                        let name = job.name,
+                            n = 2;
+                        while (await jobs.getKey(name)) name = job.name.slice(0, 70) + ' ' + n++;
+                        await jobs.add({ ...job, name, profile: names.get(job.profile) ?? job.profile });
                     }
                     const prefs = settings.filter((k) => manifest.preferences[k] && !preference(k));
                     for (const k of prefs) await tx.objectStore('preferences').put(manifest.preferences[k], k);

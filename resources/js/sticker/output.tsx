@@ -1,3 +1,4 @@
+import { cropPath } from './jobs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { create, type Font } from 'fontkit';
 import { jsPDF } from 'jspdf';
@@ -104,6 +105,8 @@ type Options = Profile & {
     d: Design;
     pages: Cell[][];
     cut: boolean;
+    bleed: number;
+    marks: boolean;
     format: 'pdf' | 'sheet' | 'label';
     dpi: number;
     transparent: boolean;
@@ -129,7 +132,21 @@ async function paint(d: Design, fields: Row) {
     }
     return svg;
 }
-export async function makeFile({ d, pages, dx, dy, scale, cut, format, dpi, transparent, signal, progress }: Options) {
+export async function makeFile({
+    d,
+    pages,
+    dx,
+    dy,
+    scale,
+    cut,
+    bleed,
+    marks,
+    format,
+    dpi,
+    transparent,
+    signal,
+    progress,
+}: Options) {
     const s = d.sheet,
         label = format === 'label',
         w = label ? s.sw : s.w,
@@ -165,10 +182,34 @@ export async function makeFile({ d, pages, dx, dy, scale, cut, format, dpi, tran
             defs.append(clip);
             root.append(defs);
             const art = node('g', { 'clip-path': 'url(#' + key + ')' });
-            art.append(...Array.from(svg.children));
+            const inset = label ? 0 : bleed;
+            if (inset) {
+                clip.firstElementChild!.setAttribute('x', String(-inset));
+                clip.firstElementChild!.setAttribute('y', String(-inset));
+                clip.firstElementChild!.setAttribute('width', String(s.sw + 2 * inset));
+                clip.firstElementChild!.setAttribute('height', String(s.sh + 2 * inset));
+                const expanded = node('g', {
+                    transform:
+                        'translate(' +
+                        -inset +
+                        ' ' +
+                        -inset +
+                        ') scale(' +
+                        (1 + (2 * inset) / s.sw) +
+                        ' ' +
+                        (1 + (2 * inset) / s.sh) +
+                        ')',
+                });
+                expanded.append(...Array.from(svg.children));
+                art.append(expanded);
+            } else art.append(...Array.from(svg.children));
             box.append(art);
             if (cut && !label)
                 box.append(node('rect', { ...shape, fill: 'none', stroke: '#111111', 'stroke-width': 150 }));
+            if (marks && !label)
+                box.append(
+                    node('path', { d: cropPath(s, bleed), stroke: '#111111', 'stroke-width': 100, fill: 'none' }),
+                );
             group.append(box);
             if (++done % 8 === 0) {
                 progress(done / total);

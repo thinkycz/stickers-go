@@ -1196,3 +1196,23 @@
         scroll-behavior: auto !important;
     }
 }
+.sg .usage {
+    display: grid;
+    gap: 4px;
+    padding-block: 10px;
+    font-size: 13px;
+}
+.sg .usage meter {
+    width: 100%;
+    accent-color: #087960;
+}
+.sg .printing summary {
+    font-weight: 600;
+    cursor: pointer;
+    padding: 9px 0;
+    overflow-wrap: anywhere;
+}
+.sg .printing details {
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 6px;
+}

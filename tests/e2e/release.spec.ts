@@ -106,7 +106,7 @@ test('touch marquee groups layers, resizes and rotates in single undo steps', as
 test('profile scale and offsets survive reopening independently of design', async ({ page }) => {
     await open(page, samples()[0]);
     await button(page, 'Print preview').click();
-    await page.locator('summary').click();
+    await page.locator('summary').filter({ hasText: 'Printer profile' }).click();
     await page.getByLabel('X (mm)').fill('1.5');
     await page.getByLabel('Scale %').fill('99');
     page.on('dialog', (dialog) => dialog.accept('Desk'));
@@ -114,7 +114,7 @@ test('profile scale and offsets survive reopening independently of design', asyn
     await expect(page.getByRole('combobox', { name: 'Printer profile' })).toHaveValue('Desk');
     await page.reload();
     await button(page, 'Print preview').click();
-    await page.locator('summary').click();
+    await page.locator('summary').filter({ hasText: 'Printer profile' }).click();
     await page.getByRole('combobox', { name: 'Printer profile' }).selectOption('Desk');
     await expect(page.getByLabel('Scale %')).toHaveValue('99');
     await expect(page.getByLabel('X (mm)')).toHaveValue('1.5');

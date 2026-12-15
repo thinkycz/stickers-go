@@ -6,7 +6,9 @@ import type { Profile } from './Profiles';
 
 export type Checkpoint = { id: string; project: string; date: number; name: string; design: Design };
 export type Asset = { id: string; src: string };
+import type { Configuration } from './jobs';
 interface Library extends DBSchema {
+    jobs: { key: string; value: Configuration };
     projects: { key: string; value: Project };
     assets: { key: string; value: Asset };
     thumbs: { key: string; value: Asset };
@@ -15,8 +17,12 @@ interface Library extends DBSchema {
     preferences: { key: string; value: string };
 }
 export function database() {
-    return openDB<Library>('sticker-gen', 2, {
+    return openDB<Library>('sticker-gen', 3, {
+        blocked() {
+            window.dispatchEvent(new Event('storage-blocked'));
+        },
         upgrade(db, old) {
+            if (old < 3) db.createObjectStore('jobs', { keyPath: 'name' });
             if (old < 1) db.createObjectStore('projects', { keyPath: 'id' });
             if (old < 2) {
                 db.createObjectStore('profiles', { keyPath: 'name' });

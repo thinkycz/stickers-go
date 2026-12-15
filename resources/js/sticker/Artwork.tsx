@@ -176,6 +176,7 @@ export const Artwork = memo(function Artwork({
     return (
         <svg
             className="art"
+            preserveAspectRatio="none"
             style={{ borderRadius: radius(s) }}
             viewBox={'0 0 ' + s.sw + ' ' + s.sh}
             xmlns="http://www.w3.org/2000/svg"

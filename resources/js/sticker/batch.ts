@@ -45,10 +45,10 @@ export function variables(d: Design, row: Row, index: number, pos: number): Row 
 }
 export function paginate(d: Design, rows: Row[], quantity: number, column: string, skipped: Set<number>) {
     const count = d.sheet.rows * d.sheet.cols;
-    const pages: { pos: number; fields: Row }[][] = [];
+    const pages: { pos: number; fields: Row; source: number; skipped: number }[][] = [];
     let pos = 0,
         index = 0;
-    for (const row of rows.length ? rows : [{} as Row]) {
+    for (const [source, row] of (rows.length ? rows : [{} as Row]).entries()) {
         if (column && !/^\d+$/.test(row[column]?.trim() ?? '')) throw Error('quantity');
         const n = column ? Number(row[column]) : quantity;
         if (!Number.isInteger(n) || n < 1 || n + index > 5000) throw Error('quantity');
@@ -57,6 +57,8 @@ export function paginate(d: Design, rows: Row[], quantity: number, column: strin
             if (pos % count === 0 || pages.length === 0) pages.push([]);
             pages.at(-1)!.push({
                 pos: pos % count,
+                source: rows.length ? source + 1 : 0,
+                skipped: pos < count ? skipped.size : 0,
                 fields: variables(d, row, index++, pos % count),
             });
             pos++;
