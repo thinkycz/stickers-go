@@ -3,8 +3,8 @@ import { Modal } from './ui';
 import { Ellipsis } from 'lucide-react';
 import { save, project } from './library';
 import { rotated } from './Stock';
-import { expand } from './geometry';
-import { useEffect, useRef, useState } from 'react';
+import { useCommands, Palette, type Command } from './commands';
+import { useRef, useState } from 'react';
 import {
     Undo2,
     Redo2,
@@ -28,7 +28,7 @@ import {
     FolderOpen,
 } from 'lucide-react';
 import { Link } from '@inertiajs/react';
-import { type Design, item, outside, type Item } from './model';
+import { type Design, item, outside } from './model';
 import { type Project, imageData, download } from './library';
 import { useDesign } from './useDesign';
 import { Button, Brand, Theme } from './ui';
@@ -57,7 +57,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
         [guide, guideSet] = useState(!preference('guide'));
     const [batch, setBatch] = useState<Batch>({ rows: [], fields: [] });
     const file = useRef<HTMLInputElement>(null),
-        clipboard = useRef<Item[]>([]);
+        zoomCommand = useRef<((s: string) => void) | null>(null);
     const [example, present] = useState<Row>();
     const fields = example ?? variables(d, batch.rows[0] ?? {}, 0, 0);
     const issue =
@@ -67,133 +67,80 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
         modeSet(m);
         setPanel(m === 'Sheet');
     }
-    function add(items: Item[]) {
-        if (items.length + d.elements.length > 100) {
-            alert(t('Maximum 100 layers'));
-            return;
-        }
-        if (!items.length) return;
-        commit({ ...d, elements: [...d.elements, ...items] });
-        select(items.map((x) => x.id));
-    }
-    function select(values: string[]) {
-        setIds(expand(d.elements, values).concat(values.filter((id) => !d.elements.some((e) => e.id === id))));
-    }
-    function duplicate(items = selected) {
-        const groups = new Map(items.map((e) => [e.group, crypto.randomUUID()]));
-        add(
-            items.map((e) => ({
-                ...e,
-                id: crypto.randomUUID(),
-                group: e.group ? groups.get(e.group) : undefined,
-                x: e.x + 1000,
-                y: e.y + 1000,
-                locked: false,
-            })),
-        );
-    }
-    function action(k: string) {
-        if (k === 'Duplicate') return duplicate();
-        if (k === 'Delete') return remove();
-        if (k === 'Copy') {
-            clipboard.current = selected;
-            return;
-        }
-        if (k === 'Paste') return duplicate(clipboard.current);
-        if (!selected.length) return;
-        const rest = d.elements.filter((e) => !ids.includes(e.id));
-        if (k === 'Forward' || k === 'Backward') {
-            commit({ ...d, elements: k === 'Forward' ? [...rest, ...selected] : [...selected, ...rest] });
-            return;
-        }
-        const group =
-            selected[0].group && selected.every((e) => e.group === selected[0].group) ? undefined : crypto.randomUUID();
-        commit({
-            ...d,
-            elements: d.elements.map((e) =>
-                !ids.includes(e.id) ? e : k === 'Group' ? { ...e, group } : { ...e, locked: k === 'Lock' },
-            ),
-        });
-    }
-    function remove() {
-        if (selected.length) {
-            commit({ ...d, elements: d.elements.filter((e) => e.locked || !ids.includes(e.id)) });
-            select([]);
-        }
-    }
-    function insert(kind: Item['type'] | 'qr') {
-        const e = item(kind === 'qr' ? 'code' : kind, d.sheet, t('Label'));
-        if (kind === 'qr' && e.type === 'code') {
-            e.format = 'qrcode';
-            e.w = e.h = Math.min(e.w, e.h);
-            e.x = Math.floor((d.sheet.sw - e.w) / 2);
-        }
-        add([e]);
-    }
-    useEffect(() => {
-        function key(ev: KeyboardEvent) {
-            if (modal || document.querySelector('dialog[open]')) return;
-            const k = ev.key.toLowerCase(),
-                cmd = ev.ctrlKey || ev.metaKey;
-            if (cmd && k === 's') {
-                if (ev.target instanceof HTMLElement && ev.target.matches('.board textarea,input[type=number]'))
-                    ev.target.blur();
-                ev.preventDefault();
-                void flush();
-                return;
-            }
-            if (cmd && k === 'p') {
-                ev.preventDefault();
-                modeChange('Print preview');
-                return;
-            }
-            if (ev.target instanceof HTMLElement && ev.target.closest('input,textarea,select,[contenteditable]'))
-                return;
-            if (k === 'escape') {
-                select([]);
-                setPanel(false);
-                return;
-            }
-            if (cmd && k === 'z') {
-                ev.preventDefault();
-                undo(ev.shiftKey);
-                return;
-            }
-            if (mode !== 'Design') return;
-            if (cmd && k === 'g' && selected.length > 1) {
-                ev.preventDefault();
-                action('Group');
-                return;
-            }
-            if (cmd && ['c', 'v', 'a', 'd'].includes(k)) {
-                ev.preventDefault();
-                if (k === 'c') clipboard.current = selected;
-                if (k === 'v') duplicate(clipboard.current);
-                if (k === 'a') select(d.elements.filter((e) => !e.hidden).map((e) => e.id));
-                if (k === 'd') duplicate();
-            } else if (k === 'delete' || k === 'backspace') {
-                ev.preventDefault();
-                remove();
-            } else if (k.startsWith('arrow') && selected.length) {
-                ev.preventDefault();
-                const n = ev.shiftKey ? 1000 : 100;
-                commit({
-                    ...d,
-                    elements: d.elements.map((e) =>
-                        e.locked || !ids.includes(e.id)
-                            ? e
-                            : {
-                                  ...e,
-                                  x: e.x + (k === 'arrowright' ? n : k === 'arrowleft' ? -n : 0),
-                                  y: e.y + (k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0),
-                              },
-                    ),
-                });
-            }
-        }
-        window.addEventListener('keydown', key);
-        return () => window.removeEventListener('keydown', key);
+    const { add, select, duplicate, remove, insert, action, canPaste } = useCommands({
+        d,
+        ids,
+        setIds,
+        commit,
+        mode,
+        modeChange,
+        modal,
+        show,
+        setPanel,
+        undo,
+        flush,
     });
+    const noSelection = !selected.length || mode !== 'Design';
+    const commands: Command[] = [
+        ...(
+            [
+                ['text', 'Text'],
+                ['qr', 'QR code'],
+                ['code', 'Barcode'],
+                ['box', 'Rectangle'],
+                ['line', 'Line'],
+                ['ellipse', 'Ellipse'],
+            ] as const
+        ).map(([kind, label]): Command => [
+            label,
+            () => insert(kind),
+            '',
+            mode !== 'Design' || d.elements.length >= 100,
+        ]),
+        ['Image', () => file.current?.click(), '', mode !== 'Design' || d.elements.length >= 100],
+        ['Undo', () => undo(), '⌘/Ctrl Z', !stack.canUndo],
+        ['Redo', () => undo(true), '⇧ ⌘/Ctrl Z', !stack.canRedo],
+        ['Copy', () => action('Copy'), '⌘/Ctrl C', noSelection],
+        ['Paste', () => action('Paste'), '⌘/Ctrl V', !canPaste || mode !== 'Design'],
+        [
+            'Select all',
+            () => select(d.elements.filter((e) => !e.hidden).map((e) => e.id)),
+            '⌘/Ctrl A',
+            mode !== 'Design',
+        ],
+        ['Duplicate', () => duplicate(), '⌘/Ctrl D', noSelection],
+        ['Delete', remove, '⌫', noSelection || selected.every((e) => e.locked)],
+        ...['Group', 'Forward', 'Backward'].map((label): Command => [
+            label,
+            () => action(label),
+            label === 'Group' ? '⌘/Ctrl G' : '',
+            noSelection || selected.some((e) => e.locked) || (label === 'Group' && selected.length < 2),
+        ]),
+        ...['Fit', 'Actual size', 'Zoom to selection'].map((label): Command => [
+            label,
+            () => zoomCommand.current?.(label),
+            '',
+            mode !== 'Design' || (label === 'Zoom to selection' && noSelection),
+        ]),
+        ['Save', () => void flush(), '⌘/Ctrl S'],
+        ['Export project', () => download(d)],
+        ['History', () => show('history')],
+        [
+            'Checkpoint',
+            () => {
+                const name = prompt(t('Checkpoint'))?.trim().slice(0, 100);
+                if (name) void checkpoint(name);
+            },
+        ],
+        ['Assets', () => show('assets'), '', mode !== 'Design'],
+        ['Batch data', () => show('data')],
+        ['Design', () => modeChange('Design')],
+        ['Sheet', () => modeChange('Sheet')],
+        ['Print preview', () => modeChange('Print preview'), '⌘/Ctrl P'],
+        ['Commands', () => show('commands'), '⌘/Ctrl K'],
+        ['Move', () => {}, '↑ ↓ ← → · ⇧', true],
+        ['Pan', () => {}, 'Space', true],
+    ];
     const failed = !['Saved', 'Saving…'].includes(status);
     return (
         <div className="editor">
@@ -317,6 +264,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
                                     }}
                                 />
                                 <Canvas
+                                    zoomCommand={zoomCommand}
                                     action={action}
                                     d={d}
                                     fields={fields}
@@ -408,6 +356,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
                 )}
             </div>
 
+            {modal === 'commands' && <Palette commands={commands} close={() => show('')} />}
             {modal === 'more' && (
                 <Modal title="More" close={() => show('')}>
                     <div className="wrap">
@@ -441,6 +390,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
                         <Link href="/backup">{t('Backup')}</Link>
                     </div>
                     <h3>{t('Shortcuts')}</h3>
+                    <button onClick={() => show('commands')}>{t('Commands')} · ⌘/Ctrl K</button>
                     <p>{t('Space to pan · Shift to select or scale · Ctrl / ⌘ G to group')}</p>
                     <p>
                         {t(

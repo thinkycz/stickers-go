@@ -41,6 +41,10 @@ export function Inspector({ d, ids, select, commit, duplicate, remove, fields }:
         selected = elements.filter((e) => ids.includes(e.id)),
         e = selected.at(-1);
     const [relative, reference] = useState('selection');
+    const text = selected.find((x) => x.type === 'text');
+    function shared(change: (x: Item) => Item) {
+        commit({ ...d, elements: elements.map((x) => (!x.locked && ids.includes(x.id) ? change(x) : x)) });
+    }
     function patch(id: string, changes: Partial<Item>) {
         commit({ ...d, elements: elements.map((x) => (x.id === id ? ({ ...x, ...changes } as Item) : x)) });
     }
@@ -129,6 +133,66 @@ export function Inspector({ d, ids, select, commit, duplicate, remove, fields }:
                             options={{ label: 'Label', selection: 'Selection' }}
                         />
                     )}
+                    <div className="wrap">
+                        {(['Left', 'Right', 'Top', 'Bottom'] as const).map((label, i) => (
+                            <button key={label} onClick={() => arrange(i < 2 ? 'x' : 'y', false, i % 2)}>
+                                {t(label)}
+                            </button>
+                        ))}
+                    </div>
+                    {selected.length > 1 && (
+                        <fieldset disabled={selected.every((x) => x.locked)}>
+                            <NumberBox
+                                title="Opacity"
+                                min={0}
+                                max={1}
+                                value={e.alpha ?? 1}
+                                set={(alpha) => shared((x) => ({ ...x, alpha }))}
+                            />
+                            <label>
+                                {t('Color')}
+                                <input
+                                    type="color"
+                                    onChange={(ev) =>
+                                        shared((x) =>
+                                            x.type === 'text'
+                                                ? { ...x, color: ev.target.value }
+                                                : 'fill' in x
+                                                  ? { ...x, fill: ev.target.value }
+                                                  : x,
+                                        )
+                                    }
+                                />
+                            </label>
+                            {text && (
+                                <>
+                                    <NumberBox
+                                        title="Size (pt)"
+                                        value={text.size}
+                                        min={1}
+                                        max={1000}
+                                        set={(size) => shared((x) => (x.type === 'text' ? { ...x, size } : x))}
+                                    />
+                                    <Choice
+                                        title="Font"
+                                        value={text.font}
+                                        options={Object.fromEntries(
+                                            [
+                                                'Inter',
+                                                'Oswald',
+                                                'Playfair Display',
+                                                'Dancing Script',
+                                                'Hanken Grotesk',
+                                                'Geist Mono',
+                                                'serif',
+                                            ].map((v) => [v, v]),
+                                        )}
+                                        set={(font) => shared((x) => (x.type === 'text' ? { ...x, font } : x))}
+                                    />
+                                </>
+                            )}
+                        </fieldset>
+                    )}
                     {selected.length === 1 && (
                         <fieldset disabled={e.locked}>
                             <div className="pair">
@@ -178,6 +242,25 @@ export function Inspector({ d, ids, select, commit, duplicate, remove, fields }:
                             )}
                             {e.type === 'text' && (
                                 <>
+                                    <label>
+                                        <input
+                                            type="checkbox"
+                                            checked={!!e.minSize}
+                                            onChange={(ev) =>
+                                                update({ minSize: ev.target.checked ? Math.min(e.size, 6) : undefined })
+                                            }
+                                        />
+                                        {t('Shrink to fit')}
+                                    </label>
+                                    {e.minSize && (
+                                        <NumberBox
+                                            title="Minimum (pt)"
+                                            min={Math.min(1, e.size)}
+                                            max={e.size}
+                                            value={Math.min(e.size, e.minSize)}
+                                            set={(minSize) => update({ minSize })}
+                                        />
+                                    )}
                                     <Choice
                                         title="Font"
                                         value={e.font}

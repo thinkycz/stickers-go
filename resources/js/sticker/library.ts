@@ -71,6 +71,7 @@ function schema(stored: boolean) {
                 'serif',
             ]),
             size: z.number().positive().max(1000),
+            minSize: z.number().positive().max(1000).optional(),
             weight: z.int().min(100).max(900),
             leading: z.number().positive().max(10),
             color,
@@ -108,7 +109,7 @@ function schema(stored: boolean) {
         }),
     ]);
     return z.strictObject({
-        version: z.union([z.literal(1), z.literal(2)]),
+        version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
         name: z.string().trim().min(1).max(120),
         favourite: z.boolean(),
         template: z.boolean(),
@@ -142,7 +143,11 @@ function schema(stored: boolean) {
 export const documentSchema = schema(false);
 const packedSchema = schema(true);
 export function checkedDesign(d: Design, stored = false, editing = false) {
-    const normalized = { ...d, name: d.name.trim() || t('Untitled') };
+    const normalized: Design = {
+        ...d,
+        version: d.elements.some((e) => e.type === 'text' && e.minSize !== undefined) ? 3 : 2,
+        name: d.name.trim() || t('Untitled'),
+    };
     const result = (stored || editing ? packedSchema : documentSchema).safeParse(
         editing
             ? {

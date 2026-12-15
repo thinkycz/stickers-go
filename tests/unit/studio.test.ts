@@ -97,7 +97,7 @@ describe('portable projects', () => {
         const e = item('text', d.sheet);
         for (const change of [
             { elements: [e, e] },
-            { version: 3 },
+            { version: 4 },
             { rows: [] },
             { sheet: { ...d.sheet, cols: 400 } },
             { elements: [{ ...item('image', d.sheet), asset: 'https://example.com/image.png' }] },

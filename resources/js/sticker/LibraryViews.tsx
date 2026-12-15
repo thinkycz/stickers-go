@@ -140,6 +140,7 @@ export function Trash({ projects }: { projects: Project[] }) {
 }
 export function Assets({ insert }: { insert?: (d: Design) => void }) {
     const [projects, set] = useState<Project[]>([]);
+    const [search, find] = useState('');
     async function refresh() {
         set((await list()).filter((p) => p.asset && !p.deleted));
     }
@@ -161,7 +162,14 @@ export function Assets({ insert }: { insert?: (d: Design) => void }) {
     }
     return (
         <>
-            <h3>{t('Images')}</h3>
+            <h3>{t('Components')}</h3>
+            <input
+                type="search"
+                aria-label={t('Search')}
+                placeholder={t('Search')}
+                value={search}
+                onChange={(ev) => find(ev.target.value)}
+            />
             <input
                 type="file"
                 accept="image/png,image/webp,image/jpeg"
@@ -172,27 +180,51 @@ export function Assets({ insert }: { insert?: (d: Design) => void }) {
                 }}
             />
             <div className="cards">
-                {projects.map((p) => (
-                    <section key={p.id}>
-                        <div className="preview">
-                            <Artwork d={p.design} />
-                        </div>
-                        <strong>{p.design.name}</strong>
-                        {insert ? (
-                            <button onClick={() => void loadDesign(p.design).then(insert)}>{t('Insert')}</button>
-                        ) : (
-                            <button
-                                onClick={() =>
-                                    void save(p, true)
-                                        .then(refresh)
-                                        .catch(() => alert(t('Save failed')))
-                                }
-                            >
-                                {t('Delete')}
-                            </button>
-                        )}
-                    </section>
-                ))}
+                {projects
+                    .filter((p) => p.design.name.toLowerCase().includes(search.toLowerCase()))
+                    .map((p) => (
+                        <section key={p.id}>
+                            <div className="preview">
+                                <Artwork d={p.design} />
+                            </div>
+                            <strong>{p.design.name}</strong>
+                            <div className="wrap">
+                                {['Rename', 'Duplicate'].map((label) => (
+                                    <button
+                                        key={label}
+                                        onClick={() => {
+                                            const name = prompt(t(label), p.design.name)?.trim().slice(0, 120);
+                                            if (name)
+                                                void save({
+                                                    ...p,
+                                                    ...(label === 'Duplicate'
+                                                        ? { id: crypto.randomUUID(), revision: 0 }
+                                                        : {}),
+                                                    design: { ...p.design, name },
+                                                })
+                                                    .then(refresh)
+                                                    .catch(() => alert(t('Save failed')));
+                                        }}
+                                    >
+                                        {t(label)}
+                                    </button>
+                                ))}
+                            </div>
+                            {insert ? (
+                                <button onClick={() => void loadDesign(p.design).then(insert)}>{t('Insert')}</button>
+                            ) : (
+                                <button
+                                    onClick={() =>
+                                        void save(p, true)
+                                            .then(refresh)
+                                            .catch(() => alert(t('Save failed')))
+                                    }
+                                >
+                                    {t('Delete')}
+                                </button>
+                            )}
+                        </section>
+                    ))}
             </div>
             <h3>{t('Icons')}</h3>
             <div className="wrap">

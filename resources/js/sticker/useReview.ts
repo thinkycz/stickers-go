@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type Finding, review } from './preflight';
-import { family, linesFor } from './Artwork';
+import { family, layoutText } from './Artwork';
 import { substitute } from './batch';
 
 export function useReview(d: Parameters<typeof review>[0], pages: Parameters<typeof review>[1], skip: boolean) {
@@ -16,7 +16,7 @@ export function useReview(d: Parameters<typeof review>[0], pages: Parameters<typ
         });
         async function run() {
             const warnings: Finding[] = [];
-            const ctx = document.createElement('canvas').getContext('2d')!;
+
             for (const e of d.elements) {
                 if (cancelled) return;
                 if (e.hidden) continue;
@@ -43,20 +43,9 @@ export function useReview(d: Parameters<typeof review>[0], pages: Parameters<typ
                 if (e.type === 'text') {
                     const style = e.weight + ' 100px ' + family(e.font);
                     await document.fonts.load(style, 'Žluťoučký Việt ' + e.value);
-                    ctx.font = style;
-                    const pt = (e.size * 25400) / 72;
                     outer: for (const [page, cells] of pages.entries())
                         for (const { fields } of cells) {
-                            const lines = linesFor(e, substitute(e.value, fields));
-                            if (
-                                ((lines.length - 1) * e.leading + 1) * pt > e.h ||
-                                lines.some(
-                                    (l) =>
-                                        (ctx.measureText(l).width * pt) / 100 +
-                                            ((e.tracking ?? 0) * l.length * 25400) / 72 >
-                                        e.w + 5,
-                                )
-                            ) {
+                            if (layoutText(e, substitute(e.value, fields)).overflow) {
                                 warnings.push({
                                     page,
                                     index: fields.index,

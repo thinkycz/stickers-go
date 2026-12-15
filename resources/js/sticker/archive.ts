@@ -159,7 +159,7 @@ async function inspect(files: Unzipped) {
         const result = documentSchema.parse({ ...d, elements });
         return {
             ...result,
-            version: 2 as const,
+            version: result.version === 3 ? (3 as const) : (2 as const),
             elements: result.elements.map((e) => (e.type === 'image' ? { ...e, asset: refs.get(e.id)! } : e)),
         };
     }

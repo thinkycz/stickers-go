@@ -1,0 +1,32 @@
+import { test, expect } from '@playwright/test';
+import { open, button } from './helpers';
+import { blank, item } from '../../resources/js/sticker/model';
+test('palette inserts text and fitting survives reload', async ({ page }) => {
+    await open(page, blank('Palette'));
+    await page.keyboard.press('Control+k');
+    await page.locator('dialog input').fill('Text');
+    await page.locator('dialog').getByRole('button', { name: 'Text', exact: true }).click();
+    await page.getByLabel('Shrink to fit').check();
+    await expect(page.locator('header [role=status]')).toHaveText('Saved');
+    await page.reload();
+    await page.locator('.hit').first().click();
+    await expect(page.getByLabel('Shrink to fit')).toBeChecked();
+    await button(page, 'Zoom to selection').click();
+});
+test('component copies have independent layer ids', async ({ page }) => {
+    const d = blank('Blocks');
+    d.elements = [item('text', d.sheet), item('box', d.sheet)];
+    await open(page, d);
+    await page.keyboard.press('Control+a');
+    page.on('dialog', (dlg) => dlg.accept('My block'));
+    await button(page, 'More').click();
+    await button(page, 'Save artwork').click();
+    await page.locator('dialog h2').getByText('Saved').waitFor();
+    await page.keyboard.press('Escape');
+    await button(page, 'More').click();
+    await page.locator('dialog').getByText('Assets', { exact: true }).click();
+    await button(page, 'Insert').first().click();
+    await expect(page.locator('.hit')).toHaveCount(4);
+    await page.keyboard.press('Delete');
+    await expect(page.locator('.hit')).toHaveCount(2);
+});

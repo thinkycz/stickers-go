@@ -384,6 +384,13 @@ const translations: Record<string, [string, string]> = {
     'Checking archive': ['Kontrola archivu', 'Đang kiểm tra tệp'],
     'Packing library': ['Balím knihovnu', 'Đang đóng gói thư viện'],
     'Invalid records': ['Neplatné záznamy', 'Dữ liệu không hợp lệ'],
+    'Shrink to fit': ['Zmenšit na velikost pole', 'Thu nhỏ vừa khung'],
+    'Minimum (pt)': ['Minimum (pt)', 'Tối thiểu (pt)'],
+    Components: ['Komponenty', 'Thành phần'],
+    Commands: ['Příkazy', 'Lệnh'],
+    'Zoom to selection': ['Přiblížit výběr', 'Phóng to vùng chọn'],
+    'Select all': ['Vybrat vše', 'Chọn tất cả'],
+    Move: ['Přesunout', 'Di chuyển'],
 };
 export function t(key: string) {
     return locale === 'en' || !Object.hasOwn(translations, key) ? key : translations[key][locale === 'cs' ? 0 : 1];

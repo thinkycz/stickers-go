@@ -76,7 +76,7 @@ export async function loadDesign(d: Design): Promise<Design> {
                 return { ...e, asset: file.src };
             }),
         );
-        return { ...d, version: 2, elements };
+        return { ...d, version: d.version === 3 ? 3 : 2, elements };
     } finally {
         db.close();
     }

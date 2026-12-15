@@ -42,6 +42,7 @@ export type Item = Box & {
               font: string;
               color: string;
               size: number;
+              minSize?: number;
               weight: number;
               align: 'start' | 'middle' | 'end';
               leading: number;
@@ -73,7 +74,7 @@ export type Item = Box & {
           }
     );
 export interface Design {
-    version: 1 | 2;
+    version: 1 | 2 | 3;
     name: string;
     sheet: Sheet;
     elements: Item[];

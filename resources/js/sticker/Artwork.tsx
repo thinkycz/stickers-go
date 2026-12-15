@@ -3,11 +3,45 @@ import { motifs } from './ornaments';
 export function family(name: string) {
     return name === 'serif' ? 'serif' : name + ' Variable, Noto Sans JP, sans-serif';
 }
+let canvas: CanvasRenderingContext2D | undefined;
+function measure(e: Extract<Item, { type: 'text' }>) {
+    canvas ??= document.createElement('canvas').getContext('2d')!;
+    canvas.font = e.weight + ' 100px ' + family(e.font);
+    return canvas;
+}
+export function layoutText(e: Extract<Item, { type: 'text' }>, value: string) {
+    const ctx = measure(e);
+    function at(size: number) {
+        const lines = linesFor({ ...e, size }, value);
+        const pt = (size * 25400) / 72;
+        const overflow =
+            ((lines.length - 1) * e.leading + 1) * pt > e.h ||
+            lines.some(
+                (l) => (ctx.measureText(l).width * pt) / 100 + ((e.tracking ?? 0) * l.length * 25400) / 72 > e.w + 5,
+            );
+        return { lines, pt, overflow };
+    }
+    let best = at(e.size);
+    if (!e.minSize || !best.overflow) return best;
+    let low = Math.min(e.minSize, e.size),
+        high = e.size;
+    best = at(low);
+    if (best.overflow) return best;
+    for (let i = 0; i < 14; i++) {
+        const mid = (low + high) / 2,
+            trial = at(mid);
+        if (trial.overflow) high = mid;
+        else {
+            low = mid;
+            best = trial;
+        }
+    }
+    return best;
+}
 export function linesFor(e: Extract<Item, { type: 'text' }>, value: string) {
     const lines = value.split('\n');
     if (!e.wrap) return lines;
-    const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = e.weight + ' 100px ' + family(e.font);
+    const ctx = measure(e);
     return lines.flatMap((line) => {
         const result: string[] = [];
         let current = '';
@@ -24,7 +58,7 @@ export function linesFor(e: Extract<Item, { type: 'text' }>, value: string) {
         return [...result, current];
     });
 }
-import { memo } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { barcode } from './barcode';
 import { substitute, variables, type Row } from './batch';
 import type { Design, Item, Sheet } from './model';
@@ -38,8 +72,9 @@ export function transform(e: Item) {
 function content(e: Item, fields: Row, cache?: Map<string, string>) {
     const value = 'value' in e ? substitute(e.value, fields) : '';
     if (e.type === 'text') {
-        const lines = linesFor(e, value),
-            pt = (e.size * 25400) / 72;
+        const { lines, pt } = e.minSize
+            ? layoutText(e, value)
+            : { lines: linesFor(e, value), pt: (e.size * 25400) / 72 };
         return (
             <text
                 data-width={e.w}
@@ -129,6 +164,13 @@ export const Artwork = memo(function Artwork({
     fields?: Row;
     cache?: Map<string, string>;
 }) {
+    const [, refresh] = useState(0);
+    useEffect(() => {
+        if (!d.elements.some((e) => e.type === 'text' && e.minSize)) return;
+        const ready = () => refresh((n) => n + 1);
+        document.fonts.addEventListener('loadingdone', ready);
+        return () => document.fonts.removeEventListener('loadingdone', ready);
+    }, [d]);
     const s = d.sheet,
         row = fields ?? variables(d, {}, 0, 0);
     return (
