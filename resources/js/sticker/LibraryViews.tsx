@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { t } from './language';
 import { type Project, imageData, project, save } from './library';
 import { type Design, item, blank } from './model';
-import { type Checkpoint, versions, purge, loadDesign, list } from './records';
+import { failure, type Checkpoint, versions, purge, loadDesign, list } from './records';
 import { motifs } from './ornaments';
 import { Artwork } from './Artwork';
 import { Modal } from './ui';
@@ -35,8 +35,15 @@ export function Backup() {
         notify('');
         try {
             await fn();
-        } catch {
-            notify('Archive failed');
+        } catch (err) {
+            const { ArchiveError } = await import('./archive');
+            notify(
+                err instanceof ArchiveError
+                    ? err.message
+                    : failure(err) === 'Save failed'
+                      ? 'Archive failed'
+                      : failure(err),
+            );
         } finally {
             wait(false);
         }
@@ -51,7 +58,8 @@ export function Backup() {
                     className="primary"
                     onClick={() =>
                         void task(async () => {
-                            await (await import('./archive')).backup();
+                            await (await import('./archive')).backup(notify);
+                            notify('Saved');
                         })
                     }
                 >

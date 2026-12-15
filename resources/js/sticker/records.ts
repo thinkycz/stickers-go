@@ -1,7 +1,7 @@
 import { t } from './language';
 import { openDB, type DBSchema } from 'idb';
 import type { Design } from './model';
-import type { Project } from './library';
+import { checkedDesign, type Project } from './library';
 import type { Profile } from './Profiles';
 
 export type Checkpoint = { id: string; project: string; date: number; name: string; design: Design };
@@ -52,9 +52,11 @@ export function thumbnail(ref: string) {
 export async function readLibrary() {
     const db = await database();
     try {
-        const [projects, thumbs] = await Promise.all([db.getAll('projects'), db.getAll('thumbs')]);
+        const projects = await db.getAll('projects');
+        const refs = imageRefs(projects);
+        const thumbs = await Promise.all([...refs].map((id) => db.get('thumbs', id)));
         previews.clear();
-        for (const a of thumbs) previews.set(a.id, a.src);
+        for (const a of thumbs) if (a) previews.set(a.id, a.src);
         return projects.sort((a, b) => b.updated - a.updated);
     } finally {
         db.close();
@@ -63,10 +65,13 @@ export async function readLibrary() {
 export async function loadDesign(d: Design): Promise<Design> {
     const db = await database();
     try {
+        const cache = new Map<string, Promise<Asset | undefined>>();
         const elements = await Promise.all(
             d.elements.map(async (e) => {
                 if (e.type !== 'image' || !String(e.asset).startsWith('asset:')) return e;
-                const file = await db.get('assets', String(e.asset));
+                const id = String(e.asset);
+                if (!cache.has(id)) cache.set(id, db.get('assets', id));
+                const file = await cache.get(id);
                 if (!file) throw Error('Missing image');
                 return { ...e, asset: file.src };
             }),
@@ -76,7 +81,22 @@ export async function loadDesign(d: Design): Promise<Design> {
         db.close();
     }
 }
-export async function assetId(src: string) {
+const hashes = new Map<string, Promise<string>>();
+let hashBytes = 0;
+export function assetId(src: string) {
+    const cached = hashes.get(src);
+    if (cached) return cached;
+    const promise = hashImage(src);
+    hashes.set(src, promise);
+    hashBytes += src.length;
+    while (hashBytes > 32000000) {
+        const first = hashes.keys().next().value!;
+        hashBytes -= first.length;
+        hashes.delete(first);
+    }
+    return promise;
+}
+async function hashImage(src: string) {
     const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(src));
     return 'asset:' + Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('');
 }
@@ -101,9 +121,21 @@ async function pack(d: Design) {
             return { ...e, asset: id };
         }),
     );
-    return { assets, design: { ...d, name: d.name.trim() || t('Untitled'), version: 2 as const, elements } };
+    return { assets, design: checkedDesign({ ...d, version: 2, elements }, true) };
 }
 export class Conflict extends Error {}
+export function failure(err: unknown) {
+    if (err instanceof Conflict) return 'Newer version';
+    if (err instanceof Error) {
+        if (err.name === 'QuotaExceededError') return 'Storage full';
+        if (
+            ['SecurityError', 'InvalidStateError', 'NotAllowedError'].includes(err.name) ||
+            err.message.includes('Storage unavailable')
+        )
+            return 'Storage unavailable';
+    }
+    return 'Save failed';
+}
 export async function save(p: Project, remove = false, checkpoint?: string) {
     const db = await database();
     try {
@@ -141,11 +173,30 @@ export async function save(p: Project, remove = false, checkpoint?: string) {
                     for (const old of auto.slice(19)) await history.delete(old.id);
                 }
             }
+            for (const id of imageRefs([{ design }])) {
+                if (!files.some((a) => a.id === id) && !(await tx.objectStore('assets').getKey(id))) {
+                    const src = assets.get(id);
+                    if (!src) throw Error(t('Missing image'));
+                    files.push({ id, src });
+                }
+            }
             for (const a of files) await tx.objectStore('assets').put(a);
             for (const a of thumbs) await tx.objectStore('thumbs').put(a);
             await projects.put({ ...next, design });
+            const retained = imageRefs([{ design }, ...(await history.index('owner').getAll(p.id))]);
+            const candidates = [...imageRefs(previous ? [previous, ...prior] : prior)].filter(
+                (id) => !retained.has(id),
+            );
+            if (candidates.length) {
+                const used = imageRefs([...(await projects.getAll()), ...(await history.getAll())]);
+                for (const id of candidates)
+                    if (!used.has(id)) {
+                        await tx.objectStore('assets').delete(id);
+                        await tx.objectStore('thumbs').delete(id);
+                    }
+            }
             await tx.done;
-            for (const a of thumbs) previews.set(a.id, a.src);
+            for (const a of thumbs) if (a) previews.set(a.id, a.src);
             return next;
         } catch (err) {
             try {
@@ -167,6 +218,15 @@ export async function versions(id: string) {
     } finally {
         db.close();
     }
+}
+export function imageRefs(records: { design: Design }[]) {
+    return new Set(
+        records.flatMap(({ design }) =>
+            design.elements.flatMap((e) =>
+                e.type === 'image' && String(e.asset).startsWith('asset:') ? [String(e.asset)] : [],
+            ),
+        ),
+    );
 }
 export async function purge(p: Project) {
     const db = await database();

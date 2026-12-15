@@ -173,7 +173,7 @@ test('existing IndexedDB v1 stays readable until first save, failed writes can r
         };
     });
     await page.getByLabel('Name', { exact: true }).fill('Modern');
-    await expect(page.locator('header [role=status]')).toHaveText('Save failed');
+    await expect(page.locator('header [role=status]')).toHaveText('Storage full');
     expect((await current()).design).toEqual(d);
     await button(page, 'Try again').click();
     await expect(page.locator('header [role=status]')).toHaveText('Saved');

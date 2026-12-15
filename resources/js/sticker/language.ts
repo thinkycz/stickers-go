@@ -375,6 +375,15 @@ const translations: Record<string, [string, string]> = {
     'Zoom out': ['Oddálit', 'Thu nhỏ'],
     labels: ['štítků', 'nhãn'],
     Manual: ['Ručně', 'Thủ công'],
+    Layer: ['Vrstva', 'Lớp'],
+    'Invalid value': ['Neplatná hodnota', 'Giá trị không hợp lệ'],
+    Download: ['Stáhnout', 'Tải xuống'],
+    'Storage full': ['Úložiště je plné', 'Bộ nhớ đầy'],
+    'Storage unavailable': ['Úložiště není dostupné', 'Không thể truy cập bộ nhớ'],
+    'Archive too large': ['Archiv je příliš velký', 'Tệp sao lưu quá lớn'],
+    'Checking archive': ['Kontrola archivu', 'Đang kiểm tra tệp'],
+    'Packing library': ['Balím knihovnu', 'Đang đóng gói thư viện'],
+    'Invalid records': ['Neplatné záznamy', 'Dữ liệu không hợp lệ'],
 };
 export function t(key: string) {
     return locale === 'en' || !Object.hasOwn(translations, key) ? key : translations[key][locale === 'cs' ? 0 : 1];

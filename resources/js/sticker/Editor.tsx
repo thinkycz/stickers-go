@@ -194,7 +194,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
         window.addEventListener('keydown', key);
         return () => window.removeEventListener('keydown', key);
     });
-    const failed = status === 'Save failed' || status === 'Newer version';
+    const failed = !['Saved', 'Saving…'].includes(status);
     return (
         <div className="editor">
             <header>
@@ -230,6 +230,7 @@ export function Editor({ initial, presets, create, savePreset, dark, toggle }: P
                 <div role="alert">
                     {t(status)} <button onClick={() => void saveCopy()}>{t('Save a copy')}</button>
                     <button onClick={() => void flush()}>{t('Try again')}</button>
+                    <button onClick={() => download(d)}>{t('Download')}</button>
                 </div>
             )}
             <div className="workspace">

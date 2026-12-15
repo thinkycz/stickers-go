@@ -15,6 +15,12 @@ export function project(design: Design, preset = false): Project {
     return { id: crypto.randomUUID(), revision: 0, updated: Date.now(), design, preset };
 }
 export function download(d: Design) {
+    try {
+        d = checkedDesign(d);
+    } catch (err) {
+        alert(String(err));
+        return;
+    }
     const url = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -46,89 +52,120 @@ const base = {
     motif: z.string().max(40).optional(),
     hidden: z.boolean(),
 };
-const element = z.discriminatedUnion('type', [
-    z.strictObject({
-        ...base,
-        type: z.literal('text'),
-        value: z.string().max(10000),
-        tracking: z.number().min(-10).max(50).optional(),
-        wrap: z.boolean().optional(),
-        decoration: z.enum(['none', 'underline', 'line-through']).optional(),
-        font: z.enum([
-            'Oswald',
-            'Playfair Display',
-            'Dancing Script',
-            'Inter',
-            'Hanken Grotesk',
-            'Geist Mono',
-            'serif',
-        ]),
-        size: z.number().positive().max(1000),
-        weight: z.int().min(100).max(900),
-        leading: z.number().positive().max(10),
-        color,
-        align: z.enum(['start', 'middle', 'end']),
-    }),
-    z.strictObject({
-        ...base,
-        type: z.literal('code'),
-        format: z.enum(['code128', 'ean13', 'ean8', 'upca', 'qrcode']),
-        value: z.string().max(1000),
-        caption: z.boolean(),
-    }),
-    z.strictObject({
-        ...base,
-        type: z.enum(['line', 'box', 'ellipse']),
-        fill: color,
-        stroke: color,
-        width: z.int().min(0).max(2000000),
-        outline: z.boolean(),
-    }),
-    z.strictObject({
-        ...base,
-        type: z.literal('image'),
-        asset: z
-            .string()
-            .max(2796230)
-            .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/),
-        opacity: z.number().min(0).max(1),
-        contain: z.boolean(),
-        crop: z.number().min(1).max(10).optional(),
-        focusX: z.number().min(0).max(1).optional(),
-        focusY: z.number().min(0).max(1).optional(),
-    }),
-]);
-export const documentSchema = z.strictObject({
-    version: z.union([z.literal(1), z.literal(2)]),
-    name: z.string().trim().min(1).max(120),
-    favourite: z.boolean(),
-    template: z.boolean(),
-    start: z.int().min(0).max(999999999),
-    step: z.int().positive().max(999999),
-    sheet: z
-        .strictObject({
-            w: dim,
-            h: dim,
-            sw: dim,
-            sh: dim,
-            left: pos,
-            right: pos,
-            top: pos,
-            bottom: pos,
-            gx: pos,
-            gy: pos,
-            rows: z.int(),
-            cols: z.int(),
-            unit: z.enum(['in', 'mm']),
-            shape: z.enum(['rect', 'round', 'circle']),
-            mode: z.enum(['auto', 'fixed']),
-        })
-        .refine(valid),
-    elements: z
-        .array(element)
-        .max(100)
-        .refine((items) => new Set(items.map((e) => e.id)).size === items.length),
-});
+function schema(stored: boolean) {
+    const element = z.discriminatedUnion('type', [
+        z.strictObject({
+            ...base,
+            type: z.literal('text'),
+            value: z.string().max(10000),
+            tracking: z.number().min(-10).max(50).optional(),
+            wrap: z.boolean().optional(),
+            decoration: z.enum(['none', 'underline', 'line-through']).optional(),
+            font: z.enum([
+                'Oswald',
+                'Playfair Display',
+                'Dancing Script',
+                'Inter',
+                'Hanken Grotesk',
+                'Geist Mono',
+                'serif',
+            ]),
+            size: z.number().positive().max(1000),
+            weight: z.int().min(100).max(900),
+            leading: z.number().positive().max(10),
+            color,
+            align: z.enum(['start', 'middle', 'end']),
+        }),
+        z.strictObject({
+            ...base,
+            type: z.literal('code'),
+            format: z.enum(['code128', 'ean13', 'ean8', 'upca', 'qrcode']),
+            value: z.string().max(1000),
+            caption: z.boolean(),
+        }),
+        z.strictObject({
+            ...base,
+            type: z.enum(['line', 'box', 'ellipse']),
+            fill: color,
+            stroke: color,
+            width: z.int().min(0).max(2000000),
+            outline: z.boolean(),
+        }),
+        z.strictObject({
+            ...base,
+            type: z.literal('image'),
+            asset: stored
+                ? z.string().regex(/^asset:[a-f0-9]{64}$/)
+                : z
+                      .string()
+                      .max(2796230)
+                      .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/),
+            opacity: z.number().min(0).max(1),
+            contain: z.boolean(),
+            crop: z.number().min(1).max(10).optional(),
+            focusX: z.number().min(0).max(1).optional(),
+            focusY: z.number().min(0).max(1).optional(),
+        }),
+    ]);
+    return z.strictObject({
+        version: z.union([z.literal(1), z.literal(2)]),
+        name: z.string().trim().min(1).max(120),
+        favourite: z.boolean(),
+        template: z.boolean(),
+        start: z.int().min(0).max(999999999),
+        step: z.int().positive().max(999999),
+        sheet: z
+            .strictObject({
+                w: dim,
+                h: dim,
+                sw: dim,
+                sh: dim,
+                left: pos,
+                right: pos,
+                top: pos,
+                bottom: pos,
+                gx: pos,
+                gy: pos,
+                rows: z.int(),
+                cols: z.int(),
+                unit: z.enum(['in', 'mm']),
+                shape: z.enum(['rect', 'round', 'circle']),
+                mode: z.enum(['auto', 'fixed']),
+            })
+            .refine(valid),
+        elements: z
+            .array(element)
+            .max(100)
+            .refine((items) => new Set(items.map((e) => e.id)).size === items.length),
+    });
+}
+export const documentSchema = schema(false);
+const packedSchema = schema(true);
+export function checkedDesign(d: Design, stored = false, editing = false) {
+    const normalized = { ...d, name: d.name.trim() || t('Untitled') };
+    const result = (stored || editing ? packedSchema : documentSchema).safeParse(
+        editing
+            ? {
+                  ...normalized,
+                  elements: d.elements.map((e) =>
+                      e.type === 'image' ? { ...e, asset: 'asset:' + '0'.repeat(64) } : e,
+                  ),
+              }
+            : normalized,
+    );
+    if (!result.success) {
+        const issue = result.error.issues[0];
+        const [, index, field] = issue.path;
+        throw Error(
+            (typeof index === 'number'
+                ? t('Layer') + ' ' + (index + 1) + ' · ' + String(field ?? '')
+                : String(issue.path[0])) +
+                ' · ' +
+                t('Invalid value'),
+        );
+    }
+    return normalized;
+}
 export async function checkImage(src: string) {
     const bytes = atob(src.split(',')[1]);
     if (
@@ -162,3 +199,4 @@ export async function importProject(file: File) {
     for (const e of d.elements) if (e.type === 'image') await checkImage(e.asset);
     return d;
 }
+import { t } from './language';

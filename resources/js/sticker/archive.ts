@@ -1,6 +1,6 @@
 import { zip, unzip, strToU8, strFromU8, type Unzipped } from 'fflate';
 import { z } from 'zod';
-import { database, assetId, smallImage } from './records';
+import { imageRefs, database, assetId, smallImage } from './records';
 import { checkImage, documentSchema, type Project } from './library';
 import { type Design } from './model';
 import { preference, remember } from './language';
@@ -32,14 +32,23 @@ const header = z.strictObject({
     ),
     preferences: z.record(z.string(), z.string().max(10000)),
 });
-export async function backup() {
+const zipLimit = 512000000,
+    expandedLimit = 750000000;
+export class ArchiveError extends Error {}
+export async function backup(progress: (s: string) => void = () => {}) {
+    progress('Packing library');
     const db = await database();
     try {
         const tx = db.transaction(['projects', 'assets', 'history', 'profiles', 'preferences'], 'readwrite');
         const projects = await tx.objectStore('projects').getAll();
         const history = await tx.objectStore('history').getAll();
         const profiles = await tx.objectStore('profiles').getAll();
-        const assets = new Map((await tx.objectStore('assets').getAll()).map((a) => [a.id, a.src]));
+        const assets = new Map<string, string>();
+        for (const id of imageRefs([...projects, ...history])) {
+            const file = await tx.objectStore('assets').get(id);
+            if (!file) throw new ArchiveError('Missing image');
+            assets.set(id, file.src);
+        }
         const preferences: Record<string, string> = {};
         for (const key of settings) {
             const value = preference(key);
@@ -60,9 +69,18 @@ export async function backup() {
                     e.asset = key;
                 }
         files['library.json'] = strToU8(JSON.stringify({ version: 1, projects, history, profiles, preferences }));
+        if (Object.values(files).reduce((n, f) => n + f.length, 0) > expandedLimit)
+            throw new ArchiveError('Archive too large');
+        progress('Checking archive');
+        try {
+            await inspect(files);
+        } catch {
+            throw new ArchiveError('Invalid records');
+        }
         const bytes = await new Promise<Uint8Array>((resolve, reject) =>
             zip(files, { level: 3 }, (err, data) => (err ? reject(err) : resolve(data))),
         );
+        if (bytes.length > zipLimit) throw new ArchiveError('Archive too large');
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], { type: 'application/zip' }));
         link.download = 'Sticker-Gen.sticker.zip';
@@ -73,7 +91,7 @@ export async function backup() {
     }
 }
 export async function validateBackup(file: File) {
-    if (file.size > 512000000) throw Error();
+    if (file.size > zipLimit) throw new ArchiveError('Archive too large');
     let bytes = 0,
         invalid = false;
     const entries = new Set<string>();
@@ -87,7 +105,7 @@ export async function validateBackup(file: File) {
                     entries.add(f.name);
                     bytes += f.originalSize;
                     if (
-                        bytes > 750000000 ||
+                        bytes > expandedLimit ||
                         !(
                             f.name === 'library.json' ||
                             (/^assets\/[a-f0-9]{64}$/.test(f.name) && f.originalSize < 2800000)
@@ -100,7 +118,15 @@ export async function validateBackup(file: File) {
             (err, data) => (err ? reject(err) : resolve(data)),
         ),
     );
-    if (invalid) throw Error();
+    if (bytes > expandedLimit) throw new ArchiveError('Archive too large');
+    if (invalid || !files['library.json']) throw new ArchiveError('Invalid records');
+    try {
+        return await inspect(files);
+    } catch {
+        throw new ArchiveError('Invalid records');
+    }
+}
+async function inspect(files: Unzipped) {
     const manifest = header.parse(JSON.parse(strFromU8(files['library.json'])));
     const ids = new Map(manifest.projects.map((p) => [p.id, crypto.randomUUID()]));
     if (ids.size !== manifest.projects.length || manifest.history.some((r) => !ids.has(r.project))) throw Error();
@@ -156,23 +182,33 @@ export async function validateBackup(file: File) {
                     ['projects', 'history', 'assets', 'thumbs', 'profiles', 'preferences'],
                     'readwrite',
                 );
-                for (const [id, a] of assets) {
-                    await tx.objectStore('assets').put({ id, src: a.src });
-                    await tx.objectStore('thumbs').put({ id, src: a.thumb });
+                try {
+                    for (const [id, a] of assets) {
+                        await tx.objectStore('assets').put({ id, src: a.src });
+                        await tx.objectStore('thumbs').put({ id, src: a.thumb });
+                    }
+                    for (const p of projects) await tx.objectStore('projects').add(p);
+                    for (const h of history) await tx.objectStore('history').add(h);
+                    const store = tx.objectStore('profiles');
+                    for (const p of manifest.profiles) {
+                        let name = p.name,
+                            n = 2;
+                        while (await store.getKey(name)) name = p.name.slice(0, 70) + ' ' + n++;
+                        await store.add({ ...p, name });
+                    }
+                    const prefs = settings.filter((k) => manifest.preferences[k] && !preference(k));
+                    for (const k of prefs) await tx.objectStore('preferences').put(manifest.preferences[k], k);
+                    await tx.done;
+                    for (const k of prefs) remember(k, manifest.preferences[k]);
+                } catch (err) {
+                    try {
+                        tx.abort();
+                    } catch {
+                        /* Already aborted */
+                    }
+                    await tx.done.catch(() => {});
+                    throw err;
                 }
-                for (const p of projects) await tx.objectStore('projects').add(p);
-                for (const h of history) await tx.objectStore('history').add(h);
-                const store = tx.objectStore('profiles');
-                for (const p of manifest.profiles) {
-                    let name = p.name,
-                        n = 2;
-                    while (await store.getKey(name)) name = p.name.slice(0, 70) + ' ' + n++;
-                    await store.add({ ...p, name });
-                }
-                const prefs = settings.filter((k) => manifest.preferences[k] && !preference(k));
-                for (const k of prefs) await tx.objectStore('preferences').put(manifest.preferences[k], k);
-                await tx.done;
-                for (const k of prefs) remember(k, manifest.preferences[k]);
             } finally {
                 db.close();
             }

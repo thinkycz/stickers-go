@@ -740,7 +740,6 @@
             top: 14px;
         }
         .mobileToggle span,
-        .editor .status,
         .editor .language {
             display: none;
         }
@@ -1125,5 +1124,20 @@
     .sg textarea,
     .sg select {
         font-size: 16px;
+    }
+}
+@media (max-width: 950px) {
+    .sg .editor header .status {
+        position: absolute;
+        top: 78px;
+        right: 68px;
+        max-width: 32vw;
+        z-index: 3;
+        font-size: 11px;
+        padding: 3px;
+        min-height: 22px;
+    }
+    .sg .editor .status svg {
+        display: none;
     }
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { type Design } from './model';
-import { Conflict, save, project, type Project } from './library';
+import { checkedDesign, save, project, type Project } from './library';
+import { failure } from './records';
 import { history } from './history';
 import { t } from './language';
 
@@ -11,66 +12,48 @@ export function useDesign(initial: Project) {
     const [stack] = useState(history);
     const record = useRef(initial),
         latest = useRef(initial.design),
-        saving = useRef(false),
+        queue = useRef(Promise.resolve(true)),
         timer = useRef<number>(0);
-    async function flush() {
+    function enqueue(mode: 'save' | 'copy' | 'checkpoint', name?: string) {
         clearTimeout(timer.current);
-        if (saving.current || (record.current.revision && latest.current === record.current.design)) return;
-        saving.current = true;
-        report('Saving…');
-        try {
-            do {
-                record.current = await save({ ...record.current, design: latest.current });
-            } while (latest.current !== record.current.design);
-            report('Saved');
-        } catch (error) {
-            report(error instanceof Conflict ? 'Newer version' : 'Save failed');
-        } finally {
-            saving.current = false;
-        }
-    }
-    async function saveCopy() {
-        if (saving.current) return;
-        clearTimeout(timer.current);
-        saving.current = true;
-        report('Saving…');
-        try {
-            const snapshot = latest.current;
-            const copy = await save(project({ ...snapshot, name: snapshot.name.slice(0, 115) + ' copy' }));
-            record.current = copy;
-            if (snapshot === latest.current) {
-                latest.current = copy.design;
-                set(copy.design);
+        const snapshot = latest.current;
+        queue.current = queue.current.then(async () => {
+            if (mode === 'save' && record.current.revision && latest.current === record.current.design) return true;
+            report('Saving…');
+            try {
+                if (mode === 'copy') {
+                    const source = latest.current;
+                    record.current = await save(project({ ...source, name: source.name.slice(0, 115) + ' copy' }));
+                    if (source === latest.current) {
+                        latest.current = record.current.design;
+                        set(latest.current);
+                    }
+                }
+                if (mode === 'checkpoint')
+                    record.current = await save({ ...record.current, design: snapshot }, false, name);
+                while (!record.current.revision || latest.current !== record.current.design)
+                    record.current = await save({ ...record.current, design: latest.current });
+                report('Saved');
+                if (mode === 'copy') router.visit('/studio/' + record.current.id);
+                return true;
+            } catch (err) {
+                report(failure(err));
+                return false;
             }
-        } catch {
-            report('Save failed');
-            return;
-        } finally {
-            saving.current = false;
-        }
-        await flush();
-        if (record.current.design === latest.current) {
-            report('Saved');
-            router.visit('/studio/' + record.current.id);
-        }
+        });
+        return queue.current;
     }
-    async function checkpoint(name: string) {
-        clearTimeout(timer.current);
-        while (saving.current) await new Promise((r) => setTimeout(r, 25));
-        saving.current = true;
-        try {
-            record.current = await save({ ...record.current, design: latest.current }, false, name);
-            report('Saved');
-            return true;
-        } catch (err) {
-            report(err instanceof Conflict ? 'Newer version' : 'Save failed');
-            return false;
-        } finally {
-            saving.current = false;
-            if (latest.current !== record.current.design && record.current.revision > 0) void flush();
-        }
-    }
+    const flush = () => enqueue('save');
+    const saveCopy = () => enqueue('copy');
+    const checkpoint = (name: string) => enqueue('checkpoint', name);
     function commit(next: Design, before: Design | null = d) {
+        try {
+            checkedDesign(next, false, true);
+        } catch (err) {
+            set(latest.current);
+            alert(String(err));
+            return;
+        }
         if (before) stack.push(before);
         set(next);
         latest.current = next;
